@@ -13,8 +13,9 @@ internal sealed class Engine
     private readonly Func<bool, int, ILcd> openDisplay;
     private readonly TimeSpan displayRetryDelay;
     private readonly TimeSpan stopWaitTimeout;
+    private readonly TimeSpan staleTelemetryGrace;
     public Engine() : this(serial => new FanController(serial), null, Conflicts) { }
-    internal Engine(Func<string, IFanController> controllerFactory, Func<Telemetry>? telemetryReader, Func<string[]> findConflicts, TimeSpan? startupTimeout = null, Func<bool, int, ILcd>? displayFactory = null, TimeSpan? lcdRetryDelay = null, TimeSpan? stopWaitTimeout = null)
+    internal Engine(Func<string, IFanController> controllerFactory, Func<Telemetry>? telemetryReader, Func<string[]> findConflicts, TimeSpan? startupTimeout = null, Func<bool, int, ILcd>? displayFactory = null, TimeSpan? lcdRetryDelay = null, TimeSpan? stopWaitTimeout = null, TimeSpan? staleTelemetryGrace = null)
     {
         openController = controllerFactory; testTelemetry = telemetryReader; conflicts = findConflicts;
         initialTemperatureTimeout = startupTimeout ?? TimeSpan.FromSeconds(20);
@@ -24,6 +25,8 @@ internal sealed class Engine
         if (displayRetryDelay < TimeSpan.FromMilliseconds(20) || displayRetryDelay > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(lcdRetryDelay));
         this.stopWaitTimeout = stopWaitTimeout ?? TimeSpan.FromSeconds(12);
         if (this.stopWaitTimeout <= TimeSpan.Zero || this.stopWaitTimeout > TimeSpan.FromSeconds(12)) throw new ArgumentOutOfRangeException(nameof(stopWaitTimeout));
+        this.staleTelemetryGrace = staleTelemetryGrace ?? TimeSpan.FromSeconds(15);
+        if (this.staleTelemetryGrace < TimeSpan.Zero || this.staleTelemetryGrace > TimeSpan.FromMinutes(5)) throw new ArgumentOutOfRangeException(nameof(staleTelemetryGrace));
     }
     private readonly object lifecycleGate = new();
     private long lifecycleVersion;
@@ -564,6 +567,15 @@ internal sealed class Engine
                     var lastLighting = new Dictionary<int, LedColor[]>(); double lastKeepalive = -2;
                     Settings? scheduleProfile = null; DateTime scheduleMinute = DateTime.MinValue;
                     var schedule = ScheduledLighting.Unchanged;
+                    // One transient blocking driver read (PawnIO IPC, SMBus SPD)
+                    // can push the sample past the five-second freshness window.
+                    // Hold the last commanded duty through a bounded continuous
+                    // staleness window instead of latching on the first miss;
+                    // latch only if the gap persists beyond the grace. The
+                    // counter resets whenever fresh telemetry arrives, so each
+                    // episode gets its own grace and gaps never accumulate.
+                    DateTimeOffset? staleSince = null;
+                    const string staleHoldStatus = "Stale telemetry · holding last commanded duty; no new speed commands or reconnect until the sample recovers";
                     void ControlIfDue()
                     {
                         Guard(token);
@@ -574,7 +586,16 @@ internal sealed class Engine
                         // command from expired data in that intervening window.
                         var freshnessSample = Latest; var freshnessTime = DateTimeOffset.UtcNow;
                         if (monitored.Length > 0 && !FanSafety.IsFresh(freshnessSample, freshnessTime))
+                        {
+                            staleSince ??= freshnessTime;
+                            if (freshnessTime - staleSince.Value < staleTelemetryGrace)
+                            {
+                                SetStatus("Controller", staleHoldStatus);
+                                return;
+                            }
                             throw TelemetryFault("Stale telemetry · release software control; do not force full speed", freshnessSample, freshnessTime);
+                        }
+                        if (staleSince is not null) { staleSince = null; SetStatus("Controller", "Connected · 264A:232B"); }
                         double controlTime = clock.Elapsed.TotalSeconds;
                         bool due = controlTime >= nextControl;
                         // A critical sample takes priority between HID calls,
@@ -592,7 +613,23 @@ internal sealed class Engine
                             Guard(token);
                             var decisionSample = Latest; var decisionTime = DateTimeOffset.UtcNow;
                             var decision = policies[p.Port].Evaluate(p, decisionSample, decisionTime, controlSeconds);
-                            if (decision.Duty is null) throw TelemetryFault(decision.Reason, decisionSample, decisionTime);
+                            if (decision.Duty is null)
+                            {
+                                // The sample may cross the freshness limit between
+                                // the gate above and this evaluation; give that
+                                // race the same grace. A genuinely unavailable
+                                // sensor still latches immediately.
+                                if (decision.Reason.StartsWith("Stale telemetry"))
+                                {
+                                    staleSince ??= decisionTime;
+                                    if (decisionTime - staleSince.Value < staleTelemetryGrace)
+                                    {
+                                        SetStatus("Controller", staleHoldStatus);
+                                        return;
+                                    }
+                                }
+                                throw TelemetryFault(decision.Reason, decisionSample, decisionTime);
+                            }
                             var confirmation = confirmations[p.Port];
                             if (confirmation.RequestedDuty != decision.Duty.Value)
                             {

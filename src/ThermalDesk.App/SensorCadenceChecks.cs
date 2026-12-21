@@ -35,13 +35,13 @@ internal static class SensorCadenceChecks
         catch (Exception e) { File.WriteAllText(path, JsonSerializer.Serialize(new { passed = false, error = e.Message, log = slow.Logs })); return 1; }
         finally { slow.Stop().GetAwaiter().GetResult(); }
         int stale = 0, stalledOpens = 0; var stalledController = new FakeController();
-        var stalled = new Engine(_ => { Interlocked.Increment(ref stalledOpens); return stalledController; }, () => new Telemetry(DateTimeOffset.UtcNow.AddSeconds(Volatile.Read(ref stale) == 0 ? 0 : -10), 45, 40, 0, 0, 30), () => []);
+        var stalled = new Engine(_ => { Interlocked.Increment(ref stalledOpens); return stalledController; }, () => new Telemetry(DateTimeOffset.UtcNow.AddSeconds(Volatile.Read(ref stale) == 0 ? 0 : -10), 45, 40, 0, 0, 30), () => [], null, null, null, null, TimeSpan.FromSeconds(1));
         try
         {
             stalled.Start(settings, true);
             Check(SpinWait.SpinUntil(() => stalledController.Writes > 0, 3000), "Fresh sample establishes mock control");
             Volatile.Write(ref stale, 1);
-            Check(SpinWait.SpinUntil(() => stalled.ControllerFault, 6000), "Truly stale telemetry still latches with the five-second limit unchanged");
+            Check(SpinWait.SpinUntil(() => stalled.ControllerFault, 6000), "Truly stale telemetry still latches after the stale grace expires");
             // The fault latch and the per-port status are separate publications.
             // Wait for the observable cause rather than racing the latch write.
             Check(SpinWait.SpinUntil(() => stalled.Status.TryGetValue("Port 1", out var status) && status.Contains("Stale telemetry"), 2000), "Port status includes the shared controller fault cause");
@@ -62,7 +62,7 @@ internal static class SensorCadenceChecks
             var sampleTime = DateTimeOffset.UtcNow;
             if (Interlocked.Increment(ref iterations) == 2) { enteredRead.Set(); releaseRead.Wait(); }
             return new Telemetry(sampleTime, 56.125, 40, 0, 0, 30);
-        }, () => []);
+        }, () => [], null, null, null, null, TimeSpan.FromSeconds(1));
         try
         {
             blocked.Start(settings, true);
@@ -73,8 +73,8 @@ internal static class SensorCadenceChecks
                 "Atomic probe reports the current blocked sensor iteration");
             Check(inFlight.Probe.PreviousCompletedIterationId == 1 && inFlight.Probe.LastPublishedIterationId == 1,
                 "Previous completed and published samples remain distinct from the in-flight iteration");
-            Check(SpinWait.SpinUntil(() => blocked.ControllerFault && blockedController.Disposals == 1, 6500),
-                "Blocked current read still releases control once at the unchanged stale limit");
+            Check(SpinWait.SpinUntil(() => blocked.ControllerFault && blockedController.Disposals == 1, 9000),
+                "Blocked current read still releases control once after the stale grace expires");
             var fault = blocked.LastControllerFault ?? throw new InvalidOperationException("Missing blocked-read evidence");
             Check(fault.CapturedAtDecision && fault.SampleAgeSeconds > 5 && fault.Sampler.Phase == "SensorRead" &&
                 fault.Sampler.Probe.IterationId == 2 && fault.Sampler.Probe.PreviousCompletedIterationId == 1,

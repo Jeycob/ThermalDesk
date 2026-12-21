@@ -5,7 +5,10 @@ namespace ThermalDesk.App;
 
 internal sealed class Monitoring : IDisposable
 {
-    private readonly Computer computer = new() { IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true };
+    // DIMM temperature sensors are unused by the UI and fan control, and the
+    // SMBus SPD reads behind them are a second blocking-read stall source.
+    // Memory load still falls back to Windows physical memory below.
+    private readonly Computer computer = new() { IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = false };
     private readonly WindowsSystemMonitor fallback = new();
     private readonly bool opened;
     private readonly string initializationWarning = "";
