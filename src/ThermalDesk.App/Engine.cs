@@ -567,13 +567,19 @@ internal sealed class Engine
                     var lastLighting = new Dictionary<int, LedColor[]>(); double lastKeepalive = -2;
                     Settings? scheduleProfile = null; DateTime scheduleMinute = DateTime.MinValue;
                     var schedule = ScheduledLighting.Unchanged;
-                    // One transient blocking driver read (PawnIO IPC, SMBus SPD)
-                    // can push the sample past the five-second freshness window.
-                    // Hold the last commanded duty through a bounded continuous
-                    // staleness window instead of latching on the first miss;
-                    // latch only if the gap persists beyond the grace. The
-                    // counter resets whenever fresh telemetry arrives, so each
-                    // episode gets its own grace and gaps never accumulate.
+                    // One transient blocking driver read (PawnIO IPC, SMBus SPD,
+                    // NVAPI) can push the sample past the five-second freshness
+                    // window. Hold the last commanded duty through a bounded
+                    // continuous staleness window instead of latching on the
+                    // first miss; latch only if the gap persists beyond the
+                    // grace. The counter resets whenever fresh telemetry arrives,
+                    // so each episode gets its own grace and gaps never
+                    // accumulate. While the sampler reports a read genuinely in
+                    // flight the gap is a known stall, not a dead pipeline:
+                    // pause the countdown while that read is younger than one
+                    // full grace period. A read blocked longer than the grace,
+                    // or an idle pipeline with an old sample, still runs the
+                    // countdown and latches.
                     DateTimeOffset? staleSince = null;
                     const string staleHoldStatus = "Stale telemetry · holding last commanded duty; no new speed commands or reconnect until the sample recovers";
                     void ControlIfDue()
@@ -588,6 +594,15 @@ internal sealed class Engine
                         if (monitored.Length > 0 && !FanSafety.IsFresh(freshnessSample, freshnessTime))
                         {
                             staleSince ??= freshnessTime;
+                            // Repeated slow reads (observed ~15 s NVAPI episodes
+                            // across consecutive iterations) must not consume the
+                            // grace while the sampler is demonstrably still
+                            // reading: an in-flight read younger than one full
+                            // grace period is a known transient stall, not a dead
+                            // pipeline. A read blocked longer than the grace still
+                            // runs the countdown and latches.
+                            var diagnostics = SamplerDiagnostics;
+                            if (diagnostics.Probe.IterationInProgress && diagnostics.CurrentIterationElapsedMilliseconds is { } inFlight && inFlight < staleTelemetryGrace.TotalMilliseconds) staleSince = freshnessTime;
                             if (freshnessTime - staleSince.Value < staleTelemetryGrace)
                             {
                                 SetStatus("Controller", staleHoldStatus);

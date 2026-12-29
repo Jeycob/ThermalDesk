@@ -73,6 +73,26 @@ foreach (var source in Enum.GetValues<TemperatureSource>())
     quietPort.MinimumDuty = 30; quietPort.Role = PortRole.Pump; quiet.Reset(); At(40, 40, 28);
     Check(At(hotCpu, hotGpu, 30).Duty == 90, source + " pump cooling increases are never delayed");
 }
+// A brief boost spike must not walk the curve target up in one sample: the
+// bounded held climb plus the short-peak hold keep the duty quiet, sustained
+// heat still ramps, and the duty settles back after the spike. The replay uses
+// the real control cadence (one evaluation every two seconds).
+var spike = new FanSafety();
+var spikePort = new PortSettings { Port = 1, Role = PortRole.Fan, Mode = ControlMode.Curve, Source = TemperatureSource.Cpu, MinimumDuty = 30, Curve = [new(40, 30), new(80, 90)] };
+FanDecision SpikeAt(double cpu, double second) => spike.Evaluate(spikePort, Tele(cpu) with { Time = now.AddSeconds(second) }, now.AddSeconds(second), 2);
+var spikeOnset = SpikeAt(45, 0);
+Check(spikeOnset.Duty == 38 && spikeOnset.TargetDuty == 38, "spike replay starts at the quiet baseline");
+var spiked = SpikeAt(75, 2);
+Check(spiked.TargetDuty == 83, "the raw spike stays visible as the target while the command stays at baseline");
+Check(spiked.Duty == 38, "the bounded rise still waits behind the short-peak hold");
+Check(SpikeAt(45, 4).Duty == 38 && SpikeAt(45, 6).Duty == 38 && SpikeAt(45, 8).Duty == 38, "the spike decays back while the hold limits the duty");
+Check(SpikeAt(75, 10).Duty == 38 && SpikeAt(75, 12).Duty == 38, "a second peak restarts the hold instead of adding credit");
+Check(SpikeAt(75, 14).Duty == 38 && SpikeAt(75, 16).Duty == 44, "sustained heat ramps on the bounded schedule");
+Check(SpikeAt(75, 18).Duty == 50 && SpikeAt(75, 20).Duty == 56, "the bounded climb keeps feeding the command upwards");
+Check(SpikeAt(75, 22).Duty == 62 && SpikeAt(75, 24).Duty == 68, "the commanded duty keeps following the bounded climb");
+Check(SpikeAt(75, 26).Duty == 74, "sustained heat keeps climbing while the held temperature catches up");
+for (double second = 28; second <= 48; second += 2) SpikeAt(45, second);
+Check(SpikeAt(45, 50).Duty == 38, "post-spike duty settles back to baseline");
 var corePeak = new FanSafety();
 corePeak.Evaluate(port, Tele(40), now, 2);
 Check(corePeak.Evaluate(port, Tele(60) with { CpuMaximumTemperature = 90 }, now, 2).Duty == 100, "hot CPU core bypasses peak filtering even if aggregate CPU is cooler");
