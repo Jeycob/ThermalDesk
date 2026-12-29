@@ -59,7 +59,11 @@ internal static class ControllerReliabilityChecks
 
         var expiring = new FakeController { ReadDelayMilliseconds = 650, IgnoreCommands = int.MaxValue };
         var expireSettings = Profile(); expireSettings.PollSeconds = 2; expireSettings.Ports[0].FixedDuty = 70;
-        var expiredRead = new Engine(_ => expiring, () => Sample() with { Time = DateTimeOffset.UtcNow.AddSeconds(-4.6) }, () => []);
+        // The fixture sample recovers on the next two-second publication, so the
+        // 15 s production grace would outlive the episode. Shorten it: the
+        // expired sample must still latch before the next control deadline and
+        // never authorize a readback retry in the meantime.
+        var expiredRead = new Engine(_ => expiring, () => Sample() with { Time = DateTimeOffset.UtcNow.AddSeconds(-4.6) }, () => [], staleTelemetryGrace: TimeSpan.FromMilliseconds(500));
         try
         {
             expiredRead.Start(expireSettings, true);
