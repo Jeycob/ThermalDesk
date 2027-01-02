@@ -728,3 +728,10 @@ acceptance tests have passed. Do not delete TT RGB Plus yet.
 - New replays cover repeated 3 s peaks for CPU, hottest core and GPU, sustained heat, sensor noise, recovery, fixed speed, pumps, missing sensors and profile limits.
 - Core runner: 1754 assertions passed. Offline UI/controller suite: 1181 checks and 200 renders passed. Sampler regression passed. No physical USB writes in these checks.
 - The offline suite can run as independent parts with THERMALDESK_CHECK_PART=controller|pages|designer; without it every check runs.
+
+0.5.0 light theme, lighting page and display gallery (2027-01-02):
+- Compatibility: rendering of all older presets, built-in pictures, LED effects and a real 0.4.0 profile compared with 0.4.0 pixel by pixel: identical. Opening that profile, visiting every page and switching the theme saves it unchanged. 0.4.0 still opens a 0.5.0 profile without new styles.
+- Both themes: every text role has a contrast of at least 4.5:1, body text 7:1. Switching back and forth while the window is open leaves no color behind.
+- New checks drive the lighting page, gallery, undo, kept layouts, orientation, designer basics, snapping and corner resizing.
+- Core runner: 3140 assertions passed. Offline UI/controller suite: 1658 checks and 200 renders passed. Sampler regression passed. No physical USB writes in these checks.
+- Independent parts for THERMALDESK_CHECK_PART: rgb, controller-1..3, reliability, pages, studios, presets, designer, live-1..4, and sampler-1..3 with --sampler-check.

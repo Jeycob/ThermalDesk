@@ -161,9 +161,11 @@ internal sealed class DisplayEditor : UserControl
                 float scale = size.Width > size.Height ? .55f : size.Width < size.Height ? .5f : .34f; var small = new Bitmap(full, (int)(size.Width * scale), (int)(size.Height * scale)); // The original is released at once.
                 var tile = new LayoutTile(name, small, new(size.Width, size.Height), preset, own); tile.Click += (_, _) => Use(tile); if (own is not null) { tile.DeleteRequested += () => DeleteLayout(own); hints.SetToolTip(tile, own.Automatic ? "Kept automatically before another layout replaced it." : "Your saved layout. Delete removes it."); } tiles.Add(tile);
             }
-            foreach (var layout in saved) Add(layout.Name, LayoutLibrary.Apply(start, layout, width, height), null, layout);
+            bool Fits(SavedLayout l) => round || l.Height > l.Width == shape.Height > shape.Width; // The other shape goes last, so rows stay even.
+            foreach (var layout in saved.Where(Fits)) Add(layout.Name, LayoutLibrary.Apply(start, layout, width, height), null, layout);
             foreach (var preset in LcdPresets.Available(width, height).Where(p => round || p.Portrait == shape.Height > shape.Width)) Add(ShortName(preset), LcdPresets.Create(start, preset.Id, width, height), preset, null);
             Add("Classic", start.Copy(), null, null);
+            foreach (var layout in saved.Where(l => !Fits(l))) Add(layout.Name, LayoutLibrary.Apply(start, layout, width, height), null, layout);
             gallery.SuspendLayout(); gallery.Controls.Clear(); gallery.Controls.AddRange(tiles.ToArray()); gallery.ResumeLayout(true); foreach (var tile in old) tile.Dispose();
         }
         foreach (var tile in gallery.Controls.OfType<LayoutTile>()) tile.Selected = tile.Saved is { } own ? design.UseCustomLayout && LayoutLibrary.SameLook(design, own.BackgroundColor, own.Widgets) : tile.Preset is { } preset ? design.UseCustomLayout && SameAs(preset) : !design.UseCustomLayout;

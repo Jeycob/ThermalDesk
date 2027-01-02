@@ -44,6 +44,13 @@ Use **Profile… → Import profile… / Export current profile…** to transfer
 Import shows a summary and backs up the current profile before replacement.
 Startup choices remain local to this PC.
 
+## Light and dark window
+
+**Settings → Appearance** offers **Dark**, **Light** and **Same as Windows**. It
+changes the ThermalDesk window only; LCD layouts and LEDs keep their own colors.
+Profiles from older versions stay dark and look the same on the LCDs. A profile
+that uses a new effect or widget style cannot be opened by version 0.4.0.
+
 ## Fans and RGB
 
 Identify each port before enabling control. Choose **Silent**, **Custom** or **Full**
@@ -63,12 +70,21 @@ latches a controller fault; changing curve targets does not restart that grace
 window. Reported duty is controller feedback, not independent electrical or RPM
 verification.
 
-For RGB, enable the global master and configure each port. **OFF** explicitly
-keeps a selected port dark; disabling the global master releases lighting control.
+The **Lighting** page shows every fan with its LEDs as ThermalDesk plans them:
+
+- Click a fan, then a scene or an effect. **All lit fans** changes every fan that
+  is switched on, and the selected one.
+- Pick colors in the color field. **Shared color** changes all fans that use it
+  together; **Own color** changes only what you edit. Palette effects take 2–8 colors.
+- **Undo** takes back one step. Settings an effect does not use are switched off.
+
+**Control lighting** is the main switch; turning it off releases lighting control.
+**Off** keeps one fan dark. **Not controlled** leaves it to other software.
+The picture is the planned light, not feedback from the hardware.
 LED count must match connected lighting; it is not a fan-speed setting.
 Hover over controls for explanations.
 
-**Lighting → RGB schedule…** adds timed lighting. Try **Night preset**:
+**Lighting → Night schedule…** adds timed lighting. Try **Night preset**:
 08:00 restores port brightness, 22:00 makes the managed ports dark. Times use the
 PC's local clock. Choose every day, weekdays or weekend. Each entry stays active
 until the next one, even across midnight or a restart. Brightness is a percentage
@@ -121,15 +137,26 @@ Fixed / Full commands stay immediate. Before 0.4.0 a single 85 °C sample forced
 
 ## LCD widgets
 
-Open **Displays → Edit widgets**. Choose a horizontal, vertical or round layout,
-then edit size, font, color, source and gauge/graph style. Both displays have
-independent settings and rotation.
+The **Displays** page shows both LCDs as you see them on the PC. Pick one, then:
+
+- **Gallery**: one click uses a layout, **Undo** takes it back. Your own layout is
+  kept as **Previous layout** before another one replaces it (the last three per
+  display). **Save layout as…** keeps it under a name.
+- **Mounted** turns the side panel between wide and tall and offers layouts for
+  that shape. Supplied layouts switch to their matching version.
+- **Picture or GIF** and **PC screen** replace the widgets or carry them on top.
+- Click a part of the picture, or **Edit widgets…**, to change it.
+
+In the designer, drag to move and drag any corner to resize. Parts snap to each
+other, to the edges and to the middle; hold Alt to place freely. **Basics** holds the
+everyday settings, **All settings** everything else. Nothing reaches the display
+until you choose **Use layout**. Both displays have independent settings.
 
 ### Rotate widgets / pages
 
 1. Select a widget and choose **Copy to next page** in the designer.
 2. Change the copy's source or appearance. It uses the same position on another page.
-3. Apply the layout. Under **Displays**, choose **Page seconds** (default 5).
+3. Choose **Use layout**. Under **Displays**, set **Rotate pages every** (default 5 s).
 
 **Page 0** is always visible. Pages 1–16 rotate as groups, so several widgets can
 appear together. Assign pages directly in **Content → Page (0 = always)**.

@@ -35,7 +35,7 @@ internal sealed partial class MainForm : Form
     private readonly LinkLabel attention = new() { AutoSize = true, LinkColor = Theme.Warning, ActiveLinkColor = Theme.Text, VisitedLinkColor = Theme.Warning };
     private readonly CheckBox advancedPorts = new ToggleSwitch { Text = "Table view", AutoSize = true, AccessibleName = "Show advanced port configuration columns" };
     private readonly TextBox deviceStatus = new(), log = new(), color = new(), serial = new();
-    private readonly PictureBox panelPreview = new(), aioPreview = new();
+    private readonly PictureBox panelPreview = new(), aioPreview = new RoundPicture();
     private readonly DataGridView ports = new BufferedDataGridView();
     private readonly Dictionary<int, PortSettings> portDesign = new();
     private readonly CheckBox monitorFans = new ToggleSwitch { Text = "RPM only", AutoSize = true };
