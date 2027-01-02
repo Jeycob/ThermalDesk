@@ -24,6 +24,9 @@ internal sealed class WidgetDesignerForm : Form
     private readonly ContextMenuStrip addMenu = new();
     private readonly ToolTip hints = new() { AutoPopDelay = 18000, InitialDelay = 350, ReshowDelay = 100 };
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
+    private readonly WidgetInspector inspector = new();
+    private readonly SegmentedChoice detail = new("Settings of the selected part", "Basics", "All settings");
+    private readonly System.Windows.Forms.Timer settle = new() { Interval = 450 };
     private bool rebinding;
     public DisplaySettings Result => working.Copy();
 
@@ -38,15 +41,15 @@ internal sealed class WidgetDesignerForm : Form
         Text = title + " · Widget designer"; Font = new Font("Segoe UI", 10); BackColor = Theme.Window; ForeColor = Theme.Text;
         ClientSize = new Size(1120, 740); MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterParent;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
-        root.RowStyles.Add(new(SizeType.Absolute, 42)); root.RowStyles.Add(new(SizeType.Absolute, 78)); root.RowStyles.Add(new(SizeType.Absolute, 38)); root.RowStyles.Add(new(SizeType.Percent, 100)); root.RowStyles.Add(new(SizeType.Absolute, 52)); Controls.Add(root);
-        root.Controls.Add(new Label { Dock = DockStyle.Fill, Text = $"{canvasWidth} × {canvasHeight} design pixels · drag to move · bottom-right handle to resize · arrow keys = 1 px (Shift = 10 px)\nDesign before rotation. The circle guide marks the round LCD crop. Editing never writes to USB.", ForeColor = Color.FromArgb(151, 172, 191) }, 0, 0);
+        root.RowStyles.Add(new(SizeType.Absolute, 28)); root.RowStyles.Add(new(SizeType.Absolute, 84)); root.RowStyles.Add(new(SizeType.Absolute, 38)); root.RowStyles.Add(new(SizeType.Percent, 100)); root.RowStyles.Add(new(SizeType.Absolute, 52)); Controls.Add(root);
+        root.Controls.Add(new Label { Dock = DockStyle.Fill, AutoEllipsis = true, Text = "Drag to move, drag a corner to resize. Parts snap to each other; hold Alt to place freely. Arrow keys move by 1, with Shift by 10.", ForeColor = Theme.Muted }, 0, 0);
         var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true };
         undo = MakeButton("Undo", () => RestoreHistory(false)); redo = MakeButton("Redo", () => RestoreHistory(true));
         tools.Controls.Add(undo); tools.Controls.Add(redo);
         var add = MakeButton("Add widget ▾", () => { });
-        foreach (WidgetKind kind in Enum.GetValues<WidgetKind>())
+        foreach (WidgetKind kind in Enum.GetValues<WidgetKind>().OrderByDescending(k => k >= WidgetKind.ArcGauge))
         {
-            var item = new ToolStripMenuItem(WidgetKindConverter.Label(kind));
+            var item = new ToolStripMenuItem(WidgetKindConverter.Label(kind)) { Tag = kind, ImageScaling = ToolStripItemImageScaling.None };
             item.Click += (_, _) => { try { Add(kind); } catch (ArgumentException e) { MessageBox.Show(this, e.Message, "Widget designer", MessageBoxButtons.OK, MessageBoxIcon.Warning); } }; addMenu.Items.Add(item);
         }
         addMenu.Items.Add(new ToolStripSeparator());
@@ -55,43 +58,40 @@ internal sealed class WidgetDesignerForm : Form
             var item = new ToolStripMenuItem(WidgetSourceConverter.Label(source));
             item.Click += (_, _) => AddLog(source); addMenu.Items.Add(item);
         }
-        add.Click += (_, _) => addMenu.Show(add, new Point(0, add.Height));
+        add.Click += (_, _) => { DrawSamples(); addMenu.Show(add, new Point(0, add.Height)); };
         hints.SetToolTip(add, "Choose Text, a gauge, Line graph or Bar graph. Select its sensor in Content → Source. Graphs use bounded session history in RAM, without extra sensor polling.");
         tools.Controls.Add(add); tools.Controls.Add(MakeButton("Duplicate", Duplicate)); tools.Controls.Add(MakeButton("Delete", Delete));
         var nextPage = MakeButton("Copy to next page", DuplicateToNextPage);
-        hints.SetToolTip(nextPage, "Copies the selected widget to the same position on a new rotating page. The original becomes Page 1 if it was always visible. Change the copy's Source, then Apply layout. Rotation starts automatically at the chosen display interval.");
+        hints.SetToolTip(nextPage, "Copies the selected widget to the same position on a new rotating page. The original becomes Page 1 if it was always visible. Change the copy's Source, then choose Use layout. Rotation starts automatically at the chosen display interval.");
         tools.Controls.Add(nextPage);
         tools.Controls.Add(MakeButton("Back", () => Reorder(-1))); tools.Controls.Add(MakeButton("Front", () => Reorder(1)));
-        tools.Controls.Add(MakeButton("Font…", PickFont)); tools.Controls.Add(MakeButton("Canvas color…", PickBackground)); tools.Controls.Add(MakeButton("Defaults", Defaults)); tools.Controls.Add(MakeButton("Export PNG…", Export)); root.Controls.Add(tools, 0, 1);
+        tools.Controls.Add(MakeButton("Font…", PickFont)); tools.Controls.Add(MakeButton("Canvas color…", PickBackground)); tools.Controls.Add(MakeButton("Start over", Defaults)); tools.Controls.Add(MakeButton("Export PNG…", Export)); root.Controls.Add(tools, 0, 1);
         var pages = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
         pages.Controls.Add(new Label { Text = "Preview page", AutoSize = true, Margin = new Padding(3, 6, 8, 0) }); pages.Controls.Add(previewPage);
         pages.Controls.Add(new Label { Text = "Page 0 stays visible on every page", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 6, 0, 0) });
         root.Controls.Add(pages, 0, 2);
         var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
-        columns.ColumnStyles.Add(new(SizeType.Absolute, 170)); columns.ColumnStyles.Add(new(SizeType.Percent, 100)); columns.ColumnStyles.Add(new(SizeType.Absolute, 315)); root.Controls.Add(columns, 0, 3);
+        columns.ColumnStyles.Add(new(SizeType.Absolute, 170)); columns.ColumnStyles.Add(new(SizeType.Percent, 100)); columns.ColumnStyles.Add(new(SizeType.Absolute, 318)); root.Controls.Add(columns, 0, 3);
         list.BackColor = Theme.Card; list.ForeColor = Theme.Text; list.BorderStyle = BorderStyle.None;
         list.FormattingEnabled = true; list.Format += (_, e) => { if (e.ListItem is LcdWidget w) e.Value = $"{(w.Group == 0 ? "Always" : "Page " + w.Group)} · {w.Name}"; };
         columns.Controls.Add(list, 0, 0);
         canvas = new DesignerCanvas(() => working, () => Selected, telemetry, canvasWidth, canvasHeight, width == height, () => activePage);
-        columns.Controls.Add(canvas, 1, 0); columns.Controls.Add(properties, 2, 0);
-        properties.BackColor = properties.ViewBackColor = Theme.Card;
-        properties.ForeColor = properties.ViewForeColor = Theme.Text;
-        properties.LineColor = Color.FromArgb(34, 50, 65);
-        properties.CategorySplitterColor = Theme.Window;
-        properties.CategoryForeColor = Theme.Accent;
-        properties.SelectedItemWithFocusBackColor = Color.FromArgb(32, 89, 111);
-        properties.SelectedItemWithFocusForeColor = Theme.Text;
-        properties.DisabledItemForeColor = Color.FromArgb(165, 180, 195);
-        properties.ViewBorderColor = properties.HelpBorderColor = Color.FromArgb(52, 72, 91);
-        properties.HelpBackColor = BackColor; properties.HelpForeColor = Theme.Text;
+        columns.Controls.Add(canvas, 1, 0);
+        var side = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(3, 0, 0, 0) }; side.ColumnStyles.Add(new(SizeType.Percent, 100)); side.RowStyles.Add(new(SizeType.Absolute, 40)); side.RowStyles.Add(new(SizeType.Percent, 100));
+        var stack = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) }; properties.Visible = false; stack.Controls.Add(inspector); stack.Controls.Add(properties); side.Controls.Add(detail, 0, 0); side.Controls.Add(stack, 0, 1); columns.Controls.Add(side, 2, 0);
+        detail.Picked += i => { Settle(); inspector.Visible = i == 0; properties.Visible = i == 1; };
+        // Typing and dragging show at once; undo gets one step when they pause.
+        inspector.Changed += finished => { settle.Stop(); if (finished) Commit(); else { canvas.RefreshFrame(); settle.Start(); } };
+        settle.Tick += (_, _) => Settle();
+        Theme.StyleProperties(properties);
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 }; footer.ColumnStyles.Add(new(SizeType.Percent, 100)); footer.ColumnStyles.Add(new(SizeType.Absolute, 110)); footer.ColumnStyles.Add(new(SizeType.Absolute, 110)); footer.Controls.Add(status, 0, 0);
         footer.Controls.Add(MakeButton("Cancel", () => { DialogResult = DialogResult.Cancel; Close(); }), 1, 0);
-        var apply = MakeButton("Apply layout", () => { if (Commit()) { DialogResult = DialogResult.OK; Close(); } }); footer.Controls.Add(apply, 2, 0); root.Controls.Add(footer, 0, 4);
+        var apply = MakeButton("Use layout", () => { if (Commit()) { DialogResult = DialogResult.OK; Close(); } }); ((ThemedButton)apply).Primary(); footer.Controls.Add(apply, 2, 0); root.Controls.Add(footer, 0, 4);
         list.SelectedIndexChanged += (_, _) =>
         {
             if (rebinding) return;
             if (Selected is { Group: > 0 } item && activePage >= 0) { activePage = item.Group; RefreshPageChoices(); }
-            properties.SelectedObject = Selected is { } selected ? new WidgetProperties(selected) : null; canvas.RefreshFrame();
+            properties.SelectedObject = Selected is { } selected ? new WidgetProperties(selected) : null; inspector.Show(Selected); canvas.RefreshFrame();
         };
         previewPage.SelectedIndexChanged += (_, _) =>
         {
@@ -102,7 +102,7 @@ internal sealed class WidgetDesignerForm : Form
             canvas.RefreshFrame();
         };
         properties.PropertyValueChanged += (_, _) => Commit();
-        canvas.SelectionRequested += widget => { list.SelectedItem = widget; };
+        canvas.SelectionRequested += widget => { string id = widget.Id; Settle(); list.SelectedItem = working.Widgets.FirstOrDefault(w => w.Id == id); };
         canvas.GeometryChanged += () => { Commit(); properties.Refresh(); };
         timer.Tick += (_, _) => { if (Visible) canvas.RefreshFrame(); };
         Shown += (_, _) => timer.Start();
@@ -111,7 +111,7 @@ internal sealed class WidgetDesignerForm : Form
     private LcdWidget? Selected => list.SelectedItem as LcdWidget;
     private static Button MakeButton(string title, Action action)
     {
-        var button = new Button { Text = title, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Raised, ForeColor = Theme.Text, Margin = new Padding(3), Padding = new Padding(4) };
+        var button = new ThemedButton(title);
         button.Click += (_, _) => { try { action(); } catch (Exception e) { MessageBox.Show(e.Message, "Widget designer", MessageBoxButtons.OK, MessageBoxIcon.Warning); } }; return button;
     }
     private void Rebind(string? id)
@@ -124,7 +124,7 @@ internal sealed class WidgetDesignerForm : Form
             if (activePage > 0 && working.Widgets.All(w => w.Group != activePage)) activePage = working.RotateWidgetGroups ? 0 : -1;
             RefreshPageChoices();
             list.Items.Clear(); list.Items.AddRange(working.Widgets.Cast<object>().ToArray()); list.SelectedItem = selected;
-            properties.SelectedObject = Selected is { } item ? new WidgetProperties(item) : null;
+            properties.SelectedObject = Selected is { } item ? new WidgetProperties(item) : null; inspector.Show(Selected);
         }
         finally { rebinding = false; }
         canvas.RefreshFrame();
@@ -140,27 +140,37 @@ internal sealed class WidgetDesignerForm : Form
         }
         finally { rebinding = wasRebinding; }
     }
+    private void Settle() { if (!settle.Enabled) return; settle.Stop(); Commit(); }
     private bool Commit()
     {
+        settle.Stop();
         string? selectedId = Selected?.Id;
-        try { WidgetLayout.Validate(working, physicalWidth, physicalHeight); history.Record(working, selectedId); valid = working.Copy(); status.ForeColor = Theme.Accent; status.Text = $"{working.Widgets.Count}/40 widgets · Preview until Apply layout · then saved/applied automatically."; Rebind(selectedId); UpdateHistoryButtons(); return true; }
+        try { WidgetLayout.Validate(working, physicalWidth, physicalHeight); history.Record(working, selectedId); valid = working.Copy(); status.ForeColor = Theme.Accent; status.Text = $"{working.Widgets.Count}/40 widgets · Nothing changes on the display until you choose Use layout."; Rebind(selectedId); UpdateHistoryButtons(); return true; }
         catch (ArgumentException e) { working = valid.Copy(); Rebind(selectedId); status.ForeColor = Theme.Warning; status.Text = e.Message; return false; }
     }
     private void UpdateHistoryButtons() { undo.Enabled = history.CanUndo; redo.Enabled = history.CanRedo; }
     private void RestoreHistory(bool forward)
     {
+        Settle();
         var state = forward ? history.Redo() : history.Undo();
         if (state is null) return;
         working = state.Layout; valid = working.Copy(); Rebind(state.SelectedId); UpdateHistoryButtons();
         status.ForeColor = Theme.Accent;
-        status.Text = (forward ? "Redone" : "Undone") + " · Preview only until Apply layout · Ctrl+Z / Ctrl+Y";
+        status.Text = (forward ? "Redone" : "Undone") + " · Preview only until Use layout · Ctrl+Z / Ctrl+Y";
     }
     protected override bool ProcessCmdKey(ref Message message, Keys keys)
     {
         // Keep the PropertyGrid text editor's native text undo while it has focus.
-        if (!properties.ContainsFocus && keys is (Keys.Control | Keys.Z) or (Keys.Control | Keys.Y))
+        if (!properties.ContainsFocus && ActiveControl is not null && !Typing(this) && keys is (Keys.Control | Keys.Z) or (Keys.Control | Keys.Y))
         { RestoreHistory(keys == (Keys.Control | Keys.Y)); return true; }
         return base.ProcessCmdKey(ref message, keys);
+    }
+    private static bool Typing(ContainerControl container) => container.ActiveControl switch { TextBox => true, ContainerControl inner => Typing(inner), _ => false };
+    private void DrawSamples()
+    {
+        if (addMenu.Items[0].Image is not null) return; using var renderer = new FrameRenderer(); var sample = SampleTelemetry.Complete(telemetry());
+        foreach (var item in addMenu.Items.OfType<ToolStripMenuItem>()) if (item.Tag is WidgetKind kind && kind != WidgetKind.OnlineImage)
+            try { item.Image = WidgetSamples.Draw(renderer, Create(kind, 480, 480, 0, 0), sample, new Size(92, 42)); } catch (ArgumentException) { } // A menu entry without a picture still works.
     }
     private void Add() => Add(WidgetKind.Text);
     private void AddLog(WidgetSource source)
@@ -178,12 +188,18 @@ internal sealed class WidgetDesignerForm : Form
         widget.LogDisplay = LogDisplayMode.Auto; widget.LogLines = canvasWidth < 180 ? 6 : 3;
         widget.X = 12; widget.Y = 12; widget.Alignment = WidgetAlignment.Left;
         widget.FontFamily = "Consolas"; widget.FontSize = canvasWidth < 240 ? 10 : 14; widget.Bold = false;
-        Commit(); status.Text = "Log widget added · read after Apply layout in Live · path/status in Device state";
+        Commit(); status.Text = "Log widget added · read after Use layout in Live · path/status in Device state";
     }
     private void Add(WidgetKind kind)
     {
         if (working.Widgets.Count >= 40) throw new ArgumentException("Maximum 40 widgets per display.");
-        var w = new LcdWidget { Name = "Widget " + (working.Widgets.Count + 1), Group = Math.Max(0, activePage), X = 12, Y = Math.Min(20 + working.Widgets.Count * 10, canvasHeight - 44), Width = Math.Min(220, canvasWidth - 24), Height = 44, FontSize = canvasWidth < 240 ? 18 : 28 };
+        var w = Create(kind, canvasWidth, canvasHeight, working.Widgets.Count, Math.Max(0, activePage));
+        working.Widgets.Add(w); Rebind(w.Id); Commit();
+    }
+    private static LcdWidget Create(WidgetKind kind, int canvasWidth, int canvasHeight, int existing, int page)
+    {
+        if (LcdPresets.Starter(kind, canvasWidth, canvasHeight) is { } modern) { modern.Group = page; modern.Y = Math.Min(8 + existing * 10, canvasHeight - modern.Height); return modern; }
+        var w = new LcdWidget { Name = "Widget " + (existing + 1), Group = page, X = 12, Y = Math.Min(20 + existing * 10, canvasHeight - 44), Width = Math.Min(220, canvasWidth - 24), Height = 44, FontSize = canvasWidth < 240 ? 18 : 28 };
         w.Kind = kind;
         if (WidgetLayout.IsGraph(kind))
         {
@@ -192,7 +208,7 @@ internal sealed class WidgetDesignerForm : Form
         }
         if (WidgetLayout.IsGauge(kind))
         {
-            w.Name = WidgetKindConverter.Label(kind) + " " + (working.Widgets.Count + 1);
+            w.Name = WidgetKindConverter.Label(kind) + " " + (existing + 1);
             w.Foreground = "26DAB3"; w.GaugeTextColor = "FFFFFF"; w.TextTemplate = "{value} °C";
             if (WidgetLayout.IsRadial(kind))
             {
@@ -205,7 +221,7 @@ internal sealed class WidgetDesignerForm : Form
             }
             w.Y = Math.Min(w.Y, canvasHeight - w.Height - 12);
         }
-        working.Widgets.Add(w); Rebind(w.Id); Commit();
+        return w;
     }
     private void Duplicate()
     {
@@ -247,8 +263,8 @@ internal sealed class WidgetDesignerForm : Form
     }
     private void Defaults()
     {
-        if (MessageBox.Show(this, "Replace this display's widgets with the default layout? The other LCD is unchanged.", "Reset layout", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-        working.Widgets = WidgetLayout.Defaults(canvasWidth, canvasHeight); Rebind(working.Widgets[0].Id); Commit();
+        if (MessageBox.Show(this, "Replace these widgets with the recommended layout? Undo brings them back.", "Reset layout", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        working.Widgets = LcdPresets.Recommended(canvasWidth, canvasHeight); Rebind(working.Widgets[0].Id); Commit();
     }
     private void Export()
     {
@@ -301,7 +317,22 @@ internal sealed class WidgetDesignerForm : Form
         undo.PerformClick(); Verify(working.Widgets.Count == beforePageCount && !working.RotateWidgetGroups, "Undo restores complete pre-pagination state");
         return assertions;
     }
-    protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); addMenu.Dispose(); hints.Dispose(); } base.Dispose(disposing); }
+    internal int ExerciseStudioForTest()
+    {
+        int count = 0; void Check(bool value, string name) { count++; if (!value) throw new InvalidOperationException("Designer studio: " + name); }
+        StartPosition = FormStartPosition.Manual; Location = new Point(-20000, -20000); ShowInTaskbar = false; Show(); Application.DoEvents(); timer.Stop(); DrawSamples();
+        Check(addMenu.Items.OfType<ToolStripMenuItem>().Count(i => i.Image is not null) == Enum.GetValues<WidgetKind>().Length - 1, "every style has a picture in the menu");
+        foreach (var kind in Enum.GetValues<WidgetKind>()) { int before = working.Widgets.Count; Add(kind); Check(working.Widgets.Count == before + 1 && Selected!.Kind == kind, kind + " can be added"); Delete(); }
+        Add(WidgetKind.StatTile); inspector.SourceForTest(WidgetSource.GpuLoad); Check(Selected is { Source: WidgetSource.GpuLoad, Caption: "GPU", TextTemplate: "{value}%" }, "a tile takes its title from the new source");
+        inspector.CaptionForTest("Card"); Check(Selected!.Caption == "Card" && settle.Enabled, "typing shows at once"); inspector.ColorForTest(0, 6); Check(Selected is { Caption: "Card", Foreground: "FBBF24" } && !settle.Enabled, "a color finishes the step");
+        inspector.ColorForTest(1, 7); Check(Selected!.SecondColor == "FB923C", "second color"); inspector.KindForTest(WidgetKind.HorizontalGauge); Check(Selected is { Kind: WidgetKind.HorizontalGauge, TextTemplate: "Card {value}%", Caption: "" }, "an older style keeps the title in its text"); inspector.KindForTest(WidgetKind.ArcGauge); Check(Selected is { Caption: "Card", TextTemplate: "{value}%" }, "and gives it back");
+        inspector.KindForTest(WidgetKind.AnalogClock); Check(Selected!.Source == WidgetSource.Clock, "an analog clock always shows the time"); undo.PerformClick(); Check(Selected!.Kind == WidgetKind.ArcGauge, "undo covers the simple settings");
+        foreach (var other in working.Widgets.Where(w => w.Id != Selected!.Id).ToList()) working.Widgets.Remove(other); Selected!.X = 40; Selected.Y = 20; Selected.Width = 60; Selected.Height = 50; Commit();
+        canvas.DragForTest(Selected!, 0, -20, -12); Check(Math.Abs(Selected!.X - 20) <= 1 && Math.Abs(Selected.Y - 8) <= 1 && Selected.X + Selected.Width == 100 && Selected.Y + Selected.Height == 70, $"the left top corner moves alone ({Selected.X}, {Selected.Y}, {Selected.Width}, {Selected.Height})");
+        canvas.DragForTest(Selected!, -1, -18, 30); Check(Selected!.X == 0, "a part snaps to the edge of the display"); int middle = canvasWidth / 2; canvas.DragForTest(Selected, -1, middle - Selected.Width / 2 - 1, 0); Check(Selected.X + Selected.Width / 2 == middle, "and to its middle");
+        return count;
+    }
+    protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); settle.Dispose(); foreach (ToolStripItem item in addMenu.Items) item.Image?.Dispose(); addMenu.Dispose(); hints.Dispose(); } base.Dispose(disposing); }
 }
 
 internal sealed class DesignerCanvas : Control
@@ -317,6 +348,8 @@ internal sealed class DesignerCanvas : Control
     private Point origin;
     private Rectangle original;
     private bool moving, resizing;
+    private int corner; // 0 left top, 1 right top, 2 left bottom, 3 right bottom
+    private readonly List<(bool Vertical, int At)> guides = [];
     public event Action<LcdWidget>? SelectionRequested;
     public event Action? GeometryChanged;
     public DesignerCanvas(Func<DisplaySettings> getSettings, Func<LcdWidget?> getSelection, Func<Telemetry> getTelemetry, int w, int h, bool circular, Func<int> getActivePage)
@@ -344,29 +377,56 @@ internal sealed class DesignerCanvas : Control
         base.OnPaint(e); e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic; var a = Area;
         if (frame is not null) e.Graphics.DrawImage(frame, a);
         using var guide = new Pen(Color.FromArgb(110, 140, 159)) { DashStyle = DashStyle.Dash }; e.Graphics.DrawRectangle(guide, a.X, a.Y, a.Width, a.Height); if (round) e.Graphics.DrawEllipse(guide, a);
-        if (selection() is { } item && IsVisibleOnPage(item, activePage())) { var box = View(item); using var pen = new Pen(Theme.Accent, 2); e.Graphics.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height); e.Graphics.FillRectangle(Brushes.White, box.Right - 7, box.Bottom - 7, 10, 10); }
+        using (var line = new Pen(Color.FromArgb(244, 114, 182))) foreach (var (vertical, at) in guides) if (vertical) { float x = a.X + at * a.Width / width; e.Graphics.DrawLine(line, x, a.Top, x, a.Bottom); } else { float y = a.Y + at * a.Height / height; e.Graphics.DrawLine(line, a.Left, y, a.Right, y); }
+        if (selection() is { } item && IsVisibleOnPage(item, activePage())) { var box = View(item); using var pen = new Pen(Theme.Accent, 2); e.Graphics.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height); for (int i = 0; i < 4; i++) { var p = CornerOf(box, i); e.Graphics.FillRectangle(Brushes.White, p.X - 4, p.Y - 4, 8, 8); e.Graphics.DrawRectangle(pen, p.X - 4, p.Y - 4, 8, 8); } }
+    }
+    private static PointF CornerOf(RectangleF box, int i) => new(i % 2 == 0 ? box.Left : box.Right, i < 2 ? box.Top : box.Bottom);
+    // The grips reach outwards, so that even a small part keeps a middle to drag.
+    private int CornerAt(Point p)
+    {
+        if (selection() is not { } item || !IsVisibleOnPage(item, activePage())) return -1; var box = View(item); float inside = Math.Min(10, Math.Min(box.Width, box.Height) / 4);
+        foreach (int i in new[] { 3, 2, 1, 0 }) { var c = CornerOf(box, i); float dx = i % 2 == 0 ? c.X - p.X : p.X - c.X, dy = i < 2 ? c.Y - p.Y : p.Y - c.Y; if (dx >= -inside && dx <= 9 && dy >= -inside && dy <= 9) return i; }
+        return -1;
+    }
+    private int Snap(bool vertical, int[] edges, LcdWidget item)
+    {
+        if ((ModifierKeys & Keys.Alt) != 0) return 0; var a = Area; double reach = 5 * (vertical ? width / a.Width : height / a.Height); int size = vertical ? width : height; var lines = new List<int> { 0, size / 2, size };
+        foreach (var w in VisibleWidgets()) if (w.Id != item.Id) lines.AddRange(vertical ? [w.X, w.X + w.Width / 2, w.X + w.Width] : [w.Y, w.Y + w.Height / 2, w.Y + w.Height]);
+        int best = 0, at = -1; double distance = reach + .001; foreach (int edge in edges) foreach (int line in lines) if (Math.Abs(line - edge) < distance) { distance = Math.Abs(line - edge); best = line - edge; at = line; }
+        if (at >= 0) guides.Add((vertical, at)); return best;
     }
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e); if (e.Button != MouseButtons.Left) return; Focus();
-        if (selection() is { } current && IsVisibleOnPage(current, activePage()) && new RectangleF(View(current).Right - 10, View(current).Bottom - 10, 18, 18).Contains(e.Location)) resizing = true;
+        if (CornerAt(e.Location) is >= 0 and var grip) { resizing = true; corner = grip; }
         else { var hit = VisibleWidgets().Reverse().FirstOrDefault(w => View(w).Contains(e.Location)); if (hit is null) return; SelectionRequested?.Invoke(hit); moving = true; }
         if (selection() is not { } selected) return; origin = Pixel(e.Location); original = new(selected.X, selected.Y, selected.Width, selected.Height); Capture = true;
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        base.OnMouseMove(e); if ((!moving && !resizing) || selection() is not { } item) return;
+        base.OnMouseMove(e); if ((!moving && !resizing) || selection() is not { } item) { Cursor = CornerAt(e.Location) switch { 0 or 3 => Cursors.SizeNWSE, 1 or 2 => Cursors.SizeNESW, _ => VisibleWidgets().Any(w => View(w).Contains(e.Location)) ? Cursors.SizeAll : Cursors.Default }; return; }
+        guides.Clear();
         var p = Pixel(e.Location); int dx = p.X - origin.X, dy = p.Y - origin.Y;
-        if (resizing) { item.Width = Math.Clamp(original.Width + dx, 8, width - item.X); item.Height = Math.Clamp(original.Height + dy, 8, height - item.Y); }
-        else { item.X = Math.Clamp(original.X + dx, 0, width - item.Width); item.Y = Math.Clamp(original.Y + dy, 0, height - item.Height); }
+        if (resizing)
+        {
+            int left = original.Left, top = original.Top, right = original.Right, bottom = original.Bottom;
+            if (corner % 2 == 0) { left += dx; left = Math.Clamp(left + Snap(true, [left], item), 0, right - 8); } else { right += dx; right = Math.Clamp(right + Snap(true, [right], item), left + 8, width); }
+            if (corner < 2) { top += dy; top = Math.Clamp(top + Snap(false, [top], item), 0, bottom - 8); } else { bottom += dy; bottom = Math.Clamp(bottom + Snap(false, [bottom], item), top + 8, height); }
+            item.X = left; item.Y = top; item.Width = right - left; item.Height = bottom - top;
+        }
+        else
+        {
+            int x = original.X + dx, y = original.Y + dy; x += Snap(true, [x, x + item.Width / 2, x + item.Width], item); y += Snap(false, [y, y + item.Height / 2, y + item.Height], item);
+            item.X = Math.Clamp(x, 0, width - item.Width); item.Y = Math.Clamp(y, 0, height - item.Height);
+        }
         RefreshFrame();
     }
-    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (!moving && !resizing) return; moving = resizing = false; Capture = false; GeometryChanged?.Invoke(); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); if (!moving && !resizing) return; moving = resizing = false; guides.Clear(); Capture = false; GeometryChanged?.Invoke(); }
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
         if (Capture || (!moving && !resizing)) return;
-        moving = resizing = false; GeometryChanged?.Invoke();
+        moving = resizing = false; guides.Clear(); GeometryChanged?.Invoke();
     }
     protected override bool IsInputKey(Keys keyData) => (keyData & Keys.KeyCode) is Keys.Up or Keys.Down or Keys.Left or Keys.Right || base.IsInputKey(keyData);
     protected override void OnKeyDown(KeyEventArgs e)
@@ -396,6 +456,11 @@ internal sealed class DesignerCanvas : Control
         OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, x + 10, y, 0));
         Capture = false; OnMouseCaptureChanged(EventArgs.Empty);
     }
+    internal void DragForTest(LcdWidget w, int grip, int dx, int dy)
+    {
+        var box = View(w); var a = Area; var from = grip < 0 ? new PointF(box.Left + box.Width / 2, box.Top + box.Height / 2) : CornerOf(box, grip); int x = (int)Math.Round(from.X), y = (int)Math.Round(from.Y), tx = x + (int)Math.Round(dx * a.Width / width), ty = y + (int)Math.Round(dy * a.Height / height);
+        OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, x, y, 0)); OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, tx, ty, 0)); OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, tx, ty, 0));
+    }
     internal void MoveWithoutDraggingForTest() => OnMouseMove(new MouseEventArgs(MouseButtons.None, 0, 100, 100, 0));
     protected override void Dispose(bool disposing) { if (disposing) { frame?.Dispose(); renderer.Dispose(); } base.Dispose(disposing); }
 }
@@ -419,17 +484,22 @@ internal sealed class WidgetProperties(LcdWidget widget) : CustomTypeDescriptor
         if (property.Category == "5 · Gauge") return property.Name switch
         {
             nameof(Minimum) or nameof(Maximum) => gauge || graph && !widget.GraphAutoScale,
-            nameof(Thickness) => WidgetLayout.IsRadial(widget.Kind),
+            nameof(Thickness) => WidgetLayout.IsRadial(widget.Kind) || widget.Kind is WidgetKind.StatTile or WidgetKind.PillBar,
             nameof(StartAngle) or nameof(SweepAngle) => widget.Kind is WidgetKind.RadialGauge or WidgetKind.RadialSegments or WidgetKind.RadialNeedle,
             nameof(Segments) => widget.Kind == WidgetKind.RadialSegments,
-            nameof(TextColor) => gauge && widget.GaugeShowText,
+            nameof(TextColor) => gauge && widget.GaugeShowText || widget.Kind is WidgetKind.AreaGraph or WidgetKind.AnalogClock,
+            nameof(TrackColor) => gauge || widget.Kind == WidgetKind.AnalogClock,
             _ => gauge
         };
-        if (property.Category == "3 · Typography") return !online;
+        bool clock = widget.Kind == WidgetKind.AnalogClock;
+        if (property.Category == "3 · Typography") return !online && !clock;
         return property.Name switch
         {
             nameof(FanPort) => !online && widget.Source is WidgetSource.FanRpm or WidgetSource.FanDuty,
-            nameof(Source) or nameof(Text) or nameof(ValueFormat) or nameof(Foreground) => !online,
+            nameof(Source) or nameof(Text) => !online && !clock,
+            nameof(ValueFormat) or nameof(Foreground) => !online,
+            nameof(Caption) => WidgetLayout.UsesCaption(widget.Kind),
+            nameof(SecondColor) => widget.Kind >= WidgetKind.ArcGauge && !clock,
             _ => true
         };
     }
@@ -449,7 +519,27 @@ internal sealed class WidgetProperties(LcdWidget widget) : CustomTypeDescriptor
     public int CornerRadius { get => widget.CornerRadius; set => widget.CornerRadius = value; }
     [Category("1 · Content")] public string Name { get => widget.Name; set => widget.Name = value; }
     [Category("1 · Content"), TypeConverter(typeof(WidgetKindConverter)), Description("Gauges and line/bar history graphs need numeric sensors. Graphs use bounded in-memory session history; configure the window/scale under Graph. Shape changes do not reset your colors or range.")]
-    public WidgetKind Kind { get => widget.Kind; set => widget.Kind = value; }
+    public WidgetKind Kind
+    {
+        get => widget.Kind;
+        set
+        {
+            bool had = WidgetLayout.UsesCaption(widget.Kind), has = WidgetLayout.UsesCaption(value); widget.Kind = value;
+            if (value == WidgetKind.AnalogClock) { if (widget.Source != WidgetSource.Clock) { widget.Source = WidgetSource.Clock; widget.ValueFormat = "HH:mm:ss"; widget.TextTemplate = "{value}"; } }
+            else if (has && !had) SplitTitle();
+            else if (had && !has && widget.Caption.Length > 0) { widget.TextTemplate = $"{widget.Caption} {widget.TextTemplate}"; widget.Caption = ""; }
+        }
+    }
+    // The newer styles show the title on its own line: "CPU {value} °C" becomes CPU + "{value} °C".
+    private void SplitTitle()
+    {
+        int at = widget.TextTemplate.IndexOf("{value}", StringComparison.Ordinal); if (at <= 0) return;
+        string title = widget.TextTemplate[..at].Trim(); if (title.Length is 0 or > 40) return; widget.Caption = title; widget.TextTemplate = widget.TextTemplate[at..];
+    }
+    [Category("1 · Content"), Description("Small title of a tile, arc, slim bar or area graph. Leave empty for none.")]
+    public string Caption { get => widget.Caption; set => widget.Caption = value ?? ""; }
+    [Category("4 · Colors"), DisplayName("Second color"), Description("End of the color transition. Transparent keeps one color.")]
+    public Color SecondColor { get => widget.SecondColor.Length == 0 ? Color.Transparent : FrameRenderer.ParseColor(widget.SecondColor); set => widget.SecondColor = value.A == 0 ? "" : $"{value.R:X2}{value.G:X2}{value.B:X2}"; }
     [Category("1 · Content"), TypeConverter(typeof(WidgetSourceConverter)), Description("Choose a sensor. This resets its text, format and gauge range to useful defaults. VRAM is dedicated GPU memory, not shared RAM. Clocks are reported MHz, not effective transfer rate. Missing sensors display a dash, never a fake zero.")]
     public WidgetSource Source
     {
@@ -490,6 +580,7 @@ internal sealed class WidgetProperties(LcdWidget widget) : CustomTypeDescriptor
                 WidgetSource.TextFileLog or WidgetSource.TopCpuProcessLog or WidgetSource.TopGpuProcessLog => "{value}",
                 WidgetSource.FanRpm => "FAN {value} RPM", WidgetSource.FanDuty => "FAN {value}%", WidgetSource.Clock or WidgetSource.Date => "{value}", _ => widget.TextTemplate
             };
+            if (WidgetLayout.UsesCaption(widget.Kind)) { widget.Caption = ""; SplitTitle(); }
         }
     }
     [Category("1 · Content"), Description("Literal text with {value} from the selected source. Power averages also support {coverage}: measured duration within the last hour. Keep EST for estimated total power.")] public string Text { get => widget.TextTemplate; set => widget.TextTemplate = value; }

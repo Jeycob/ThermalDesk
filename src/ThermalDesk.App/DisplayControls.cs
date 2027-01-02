@@ -89,7 +89,7 @@ internal sealed class LayoutTile : PickTile
     public LayoutTile(string title, Bitmap picture, Size canvas, LcdPreset? preset, SavedLayout? saved)
     {
         Title = title; this.picture = picture; this.canvas = canvas; Preset = preset; Saved = saved; AccessibleName = title + " layout"; Margin = new Padding(4);
-        Size = canvas.Width > canvas.Height ? new(246, 92) : canvas.Width < canvas.Height ? new(84, 224) : new(126, 146);
+        Size = canvas.Width > canvas.Height ? new(246, 92) : canvas.Width < canvas.Height ? new(96, 224) : new(126, 146);
     }
     private Rectangle Close => new(Width - 26, 4, 22, 22);
     protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); bool over = Saved is not null && Close.Contains(e.Location); if (over != overClose) { overClose = over; Invalidate(); } }

@@ -114,7 +114,7 @@ internal enum ButtonLook { Normal, Primary, Navigation, Quiet }
 
 internal sealed class ThemedButton : Button
 {
-    private readonly ButtonLook look;
+    private ButtonLook look;
     private bool hover, pressed;
     internal bool Selected;
     public ThemedButton(string text, ButtonLook look = ButtonLook.Normal)
@@ -123,6 +123,7 @@ internal sealed class ThemedButton : Button
         Margin = new Padding(3); MinimumSize = new Size(0, 34); Padding = new Padding(8, 2, 8, 2); ForeColor = Theme.Text; BackColor = Theme.Raised;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
     }
+    internal void Primary() { look = ButtonLook.Primary; Invalidate(); }
     internal void SetSelected(bool value) { if (Selected == value) return; Selected = value; Invalidate(); }
     public override Size GetPreferredSize(Size proposed)
     {

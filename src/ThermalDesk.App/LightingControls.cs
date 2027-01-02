@@ -32,7 +32,7 @@ internal static class LightArt
             if (peak == 0) continue;
             // LEDs look brighter than the same RGB value on a screen.
             double lift = Math.Pow(peak / 255d, .6) * 255 / peak; var shown = Color.FromArgb(Lift(led.Red), Lift(led.Green), Lift(led.Blue)); int Lift(byte v) => (int)Math.Min(255, v * lift);
-            using (var halo = new SolidBrush(Color.FromArgb(38, shown))) { g.FillEllipse(halo, x - dot * 1.5f, y - dot * 1.5f, dot * 3, dot * 3); g.FillEllipse(halo, x - dot, y - dot, dot * 2, dot * 2); }
+            using (var halo = new SolidBrush(Color.FromArgb(38, shown))) using (var body = new GraphicsPath()) { body.AddEllipse(c.X - size / 2, c.Y - size / 2, size, size); var state = g.Save(); g.SetClip(body, CombineMode.Intersect); g.FillEllipse(halo, x - dot * 1.5f, y - dot * 1.5f, dot * 3, dot * 3); g.FillEllipse(halo, x - dot, y - dot, dot * 2, dot * 2); g.Restore(state); }
             using var core = new SolidBrush(shown); g.FillEllipse(core, x - dot / 2, y - dot / 2, dot, dot);
         }
     }

@@ -141,11 +141,12 @@ internal sealed class DisplayEditor : UserControl
             enabled.Checked = design.Enabled; overlay.Checked = design.Overlay; cycle.Checked = design.RotateWidgetGroups; cycleSeconds.Value = design.WidgetGroupSeconds; cycleSeconds.Enabled = design.RotateWidgetGroups;
             content.Select(design.Content switch { DisplayContent.Image => 1, DisplayContent.Screen => 2, _ => 0 }); if (path.Text.Trim() != design.MediaPath) path.Text = design.MediaPath; brightness.SetValue(design.Brightness); frames.SetValue(design.FramesPerSecond); mounting.Select(Array.IndexOf(angles, design.Rotation));
             bool picture = design.Content == DisplayContent.Image; if (mediaRow.Visible != picture || right.RowStyles[1].Height > 0 != picture) { mediaRow.Visible = picture; right.RowStyles[1].Height = picture ? 42 : 0; }
-            overlay.Enabled = design.Content != DisplayContent.Dashboard; save.Enabled = design.UseCustomLayout && design.Widgets.Count > 0; undo.Enabled = history.Count > 0;
+            overlay.Visible = design.Content != DisplayContent.Dashboard; save.Enabled = design.UseCustomLayout && design.Widgets.Count > 0; undo.Enabled = history.Count > 0;
             if (Visible && IsHandleCreated) { FillGallery(); RefreshPreview(); }
         }
         finally { binding = false; }
     }
+    private static string ShortName(LcdPreset preset) => preset.Id switch { "tall-rings" => "Gauges", "tall-clock" => "Clock", "wide-ai-log" or "tall-ai-log" or "round-ai-log" => "AI log", "wide-game-log" or "tall-game-log" or "round-game-log" => "Gaming log", "wide-power" or "tall-power" or "round-power" => "Power", _ => preset.Name.Split(" · ", 2)[^1] };
     internal void RefreshPreview() => preview.Show(design, width, height, telemetry());
     // Tiles are rebuilt only when the offer changes; a click just moves the mark.
     private void FillGallery()
@@ -161,7 +162,7 @@ internal sealed class DisplayEditor : UserControl
                 var tile = new LayoutTile(name, small, new(size.Width, size.Height), preset, own); tile.Click += (_, _) => Use(tile); if (own is not null) { tile.DeleteRequested += () => DeleteLayout(own); hints.SetToolTip(tile, own.Automatic ? "Kept automatically before another layout replaced it." : "Your saved layout. Delete removes it."); } tiles.Add(tile);
             }
             foreach (var layout in saved) Add(layout.Name, LayoutLibrary.Apply(start, layout, width, height), null, layout);
-            foreach (var preset in LcdPresets.Available(width, height).Where(p => round || p.Portrait == shape.Height > shape.Width)) Add(preset.Name.Split(" · ", 2)[^1], LcdPresets.Create(start, preset.Id, width, height), preset, null);
+            foreach (var preset in LcdPresets.Available(width, height).Where(p => round || p.Portrait == shape.Height > shape.Width)) Add(ShortName(preset), LcdPresets.Create(start, preset.Id, width, height), preset, null);
             Add("Classic", start.Copy(), null, null);
             gallery.SuspendLayout(); gallery.Controls.Clear(); gallery.Controls.AddRange(tiles.ToArray()); gallery.ResumeLayout(true); foreach (var tile in old) tile.Dispose();
         }
@@ -192,7 +193,7 @@ internal sealed class DisplayEditor : UserControl
         if (Read().Widgets.Count != 0) throw new InvalidOperationException("Undo must return to the first layout.");
         return checks + 1;
     }
-    internal void UpdateConnectionStatus(string text) { if (connection.Text != text) connection.Text = text; }
+    internal void UpdateConnectionStatus(string text) { if (text.StartsWith("Disabled", StringComparison.Ordinal)) text = "Switched off"; if (connection.Text != text) connection.Text = text; }
     internal int ExerciseOfflineEditorForTest()
     {
         if (!editWidgets.Enabled || !gallery.AutoScroll) throw new InvalidOperationException("Offline LCD widget editor is hidden or disabled.");

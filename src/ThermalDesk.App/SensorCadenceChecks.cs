@@ -10,6 +10,9 @@ internal static class SensorCadenceChecks
     internal static int Run(string path)
     {
         var checks = new List<string>();
+        // The three engine scenarios are independent and may run as separate processes; without a selection all run.
+        string share = Environment.GetEnvironmentVariable("THERMALDESK_CHECK_PART") ?? "";
+        if (share is not ("" or "sampler-1" or "sampler-2" or "sampler-3")) throw new ArgumentException("Unknown check part: " + share);
         void Check(bool condition, string name) { if (!condition) throw new InvalidOperationException(name); checks.Add(name); }
         var settings = new Settings { CoolingEnabled = true, CoolingWiringConfirmed = true, PollSeconds = 3 };
         settings.Ports[0].Role = PortRole.Fan; settings.Ports[0].Mode = ControlMode.Fixed; settings.Ports[0].FixedDuty = 40;
@@ -23,7 +26,7 @@ internal static class SensorCadenceChecks
             Thread.Sleep(2100);
             return new Telemetry(sampleTime, 45, 40, 0, 0, 30);
         }, () => []);
-        try
+        if (share is "" or "sampler-1") try
         {
             slow.Start(settings, true);
             Check(SpinWait.SpinUntil(() => starts.Count >= 5 || slow.ControllerFault, 14000) && !slow.ControllerFault, "Slow driver reads do not gain an extra two-second delay and falsely latch stale telemetry");
@@ -36,7 +39,7 @@ internal static class SensorCadenceChecks
         finally { slow.Stop().GetAwaiter().GetResult(); }
         int stale = 0, stalledOpens = 0; var stalledController = new FakeController();
         var stalled = new Engine(_ => { Interlocked.Increment(ref stalledOpens); return stalledController; }, () => new Telemetry(DateTimeOffset.UtcNow.AddSeconds(Volatile.Read(ref stale) == 0 ? 0 : -10), 45, 40, 0, 0, 30), () => [], null, null, null, null, TimeSpan.FromSeconds(1));
-        try
+        if (share is "" or "sampler-2") try
         {
             stalled.Start(settings, true);
             Check(SpinWait.SpinUntil(() => stalledController.Writes > 0, 3000), "Fresh sample establishes mock control");
@@ -63,7 +66,7 @@ internal static class SensorCadenceChecks
             if (Interlocked.Increment(ref iterations) == 2) { enteredRead.Set(); releaseRead.Wait(); }
             return new Telemetry(sampleTime, 56.125, 40, 0, 0, 30);
         }, () => [], null, null, null, null, TimeSpan.FromSeconds(1));
-        try
+        if (share is "" or "sampler-3") try
         {
             blocked.Start(settings, true);
             Check(SpinWait.SpinUntil(() => blockedController.Writes > 0, 3000), "Fresh sample establishes control before a later blocked read");

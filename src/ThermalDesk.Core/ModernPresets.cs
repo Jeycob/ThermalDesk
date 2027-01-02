@@ -38,6 +38,20 @@ public static partial class LcdPresets
         var area = Modern(WidgetKind.AreaGraph, name, source, template, name.ToUpperInvariant(), x, y, w, h, font, tone);
         area.Background = Surface; area.CornerRadius = 14; area.GraphMinutes = 15; area.GraphLineWidth = 2.5f; return area;
     }
+    /// <summary>A ready-to-use widget of one of the newer styles, or null for the older ones.</summary>
+    public static LcdWidget? Starter(WidgetKind kind, int width, int height)
+    {
+        int w = width - 16, h = height - 16, disc = Math.Min(170, Math.Min(w, h));
+        return kind switch
+        {
+            WidgetKind.StatTile => Tile("CPU", WidgetSource.CpuTemperature, "{value} °C", 8, 8, Math.Min(150, w), Math.Min(112, h), width < 240 ? 34 : 42, CpuTone),
+            WidgetKind.ArcGauge => Arc("CPU", WidgetSource.CpuTemperature, "{value} °C", 8, 8, disc, disc * .29f, disc * .09f, CpuTone),
+            WidgetKind.PillBar => Pill("CPU", WidgetSource.CpuTemperature, 8, 8, Math.Min(220, w), 32, 17, CpuTone, "{value} °C"),
+            WidgetKind.AreaGraph => Area("GPU", WidgetSource.GpuTemperature, "{value} °C", 8, 8, Math.Min(240, w), Math.Min(112, h), width < 240 ? 24 : 32, GpuTone),
+            WidgetKind.AnalogClock => new LcdWidget { Name = "Analog clock", Kind = kind, Source = WidgetSource.Clock, TextTemplate = "{value}", ValueFormat = "HH:mm:ss", X = 8, Y = 8, Width = disc, Height = disc, Foreground = CpuTone.From, GaugeTextColor = Ink, GaugeTrackColor = "3A4A60" },
+            _ => null
+        };
+    }
     private static LcdWidget Time(string name, WidgetSource source, string format, int x, int y, int w, int h, float font, string color, bool bold = true)
     {
         var text = Text(name, source, "{value}", x, y, w, h, font, color, format); text.Bold = bold; if (!bold) text.FontFamily = "Segoe UI Light"; return text;

@@ -26,6 +26,7 @@ internal static class StudioChecks
                 string name = look.ToString().ToLowerInvariant(); Theme.Apply(look); var settings = Demo(); settings.Appearance = look;
                 using var form = new MainForm(settings, Path.Combine(directory, $"studio-{name}.json")); count += form.ExerciseStudiosForTest(directory, name);
                 using var designer = new WidgetDesignerForm("Design check", settings.Panel, 480, 128, () => SampleTelemetry.Complete(new(DateTimeOffset.Now, 55, 46, 23, 41, 48))); designer.RenderForTest(Path.Combine(directory, $"designer-{name}.png"));
+                foreach (var display in new[] { (Look: settings.Panel, Width: 480, Height: 128), (Look: settings.Aio, Width: 480, Height: 480) }) { using var tools = new WidgetDesignerForm("Design check", display.Look, display.Width, display.Height, () => SampleTelemetry.Complete(new(DateTimeOffset.Now, 55, 46, 23, 41, 48))); count += tools.ExerciseStudioForTest(); }
                 using var wiring = new PortEditorForm(settings.Ports[0]); wiring.StartPosition = FormStartPosition.Manual; wiring.Location = new(-20000, -20000); wiring.Show(); Application.DoEvents(); using var image = new Bitmap(wiring.Width, wiring.Height); wiring.DrawToBitmap(image, new(Point.Empty, wiring.Size)); image.Save(Path.Combine(directory, $"port-{name}.png"));
             }
             Theme.Apply(AppAppearance.System); Check(Theme.IsLight == Theme.WindowsIsLight(), "the system choice follows Windows");
