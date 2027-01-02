@@ -735,3 +735,10 @@ acceptance tests have passed. Do not delete TT RGB Plus yet.
 - New checks drive the lighting page, gallery, undo, kept layouts, orientation, designer basics, snapping and corner resizing.
 - Core runner: 3140 assertions passed. Offline UI/controller suite: 1658 checks and 200 renders passed. Sampler regression passed. No physical USB writes in these checks.
 - Independent parts for THERMALDESK_CHECK_PART: rgb, controller-1..3, reliability, pages, studios, presets, designer, live-1..4, and sampler-1..3 with --sampler-check.
+
+0.6.0 memory lights (2027-01-02):
+- Supports Corsair Vengeance RGB DDR5 on AMD chipsets, off by default. Separate worker, separate failures; fan control does not wait for it.
+- Checked on two modules (product 0701, firmware 1.2.9): identity and checksum read back, one color frame confirmed by eye, 360 animated frames without an error, 3.7 ms per frame. Temperature readings took the same time with and without them (median 125 and 126 ms).
+- Writes are limited to identified LED controllers, two selecting registers and the temporary color register. Every other address and register is refused and tested.
+- Core runner: 3933 assertions passed. Offline UI/controller suite: 1689 checks and 200 renders passed. Sampler regression passed. Older profiles render identically to 0.4.0.
+- Not checked: other product numbers, Intel chipsets, sleep and resume with memory lights on.

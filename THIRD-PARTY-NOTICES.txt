@@ -45,3 +45,8 @@ https://www.nuget.org/packages/HidSharp/2.6.4
 
 No Thermaltake proprietary binary, credential, private profile or firmware is
 included. Product and vendor names identify compatibility, not endorsement.
+
+Memory light protocol
+The register layout of Corsair memory LED controllers was learned from the OpenRGB
+project (GPL-2.0-or-later), https://gitlab.com/CalcProgrammer1/OpenRGB. ThermalDesk
+contains its own implementation and no OpenRGB code.

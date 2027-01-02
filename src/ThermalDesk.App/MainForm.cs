@@ -29,7 +29,8 @@ internal sealed partial class MainForm : Form
     private readonly Label session = new(), resources = new(), sideTemperatures = new();
     private readonly MetricLabel cpu = new(Theme.Cpu), gpu = new(Theme.Gpu), memory = new(Theme.Warning), fanSummary = new(Theme.Accent);
     private readonly CoolingStudio studio;
-    private readonly LightingStudio lights;
+    private readonly LightingStudio lights; private List<MemoryLight> memoryLights = [];
+    private readonly ToggleSwitch memoryLighting = new() { Text = "RAM" };
     private readonly ThemedButton[] navigation;
     private readonly Label profileStatus = new() { AutoSize = true, ForeColor = Muted };
     private readonly LinkLabel attention = new() { AutoSize = true, LinkColor = Theme.Warning, ActiveLinkColor = Theme.Text, VisitedLinkColor = Theme.Warning };
@@ -226,7 +227,7 @@ internal sealed partial class MainForm : Form
         var diag = Button("Export diagnostics", ExportDiagnostics); diag.Dock = DockStyle.Bottom; logsPage.Controls.Add(diag); diag.BringToFront();
         var about = Page(tabs, "About"); about.Padding = new Padding(18, 0, 14, 12);
         var aboutText = new TextBox { TabStop = false }; ConfigureText(aboutText); aboutText.Text = $"ThermalDesk {typeof(MainForm).Assembly.GetName().Version?.ToString(3)} — native telemetry + experimental Thermaltake control\r\n\r\nTelemetry: Intel/AMD CPUs; Intel/AMD/NVIDIA GPUs where supported by hardware/driver access. Missing readings stay unavailable. Sensors shows the exact device and source. Shared RAM is not dedicated VRAM.\r\n\r\nUSB devices: 264A:233D panel, 264A:2328 AX LCD, 264A:232B five-port fan controller. Unknown descriptors/firmware are rejected. This is not universal motherboard fan/RGB control.\r\n\r\nYour saved profile loads automatically. Previously armed profiles can resume Live; Settings controls this choice. Enable the correct USB output before Start live control, or opt into monitoring-only in Sensors. CPU sensors can require administrator access and supported PawnIO.\r\n\r\nAutomatic Live is opt-in. Hold Shift or use --preview to bypass it. Vendor conflicts block USB control, not monitoring-only. Apps are never killed. This is not a before-login cooling service.\r\n\r\nLog widgets: compact AI throughput or Gaming FPS/frame time/network RTT, only when the selected log reports them. PresentMon presentation cadence and PC latency are not network ping. No game injection or automatic tracing.\r\n\r\nDuty % is a controller request, not watts or RPM. PWM/DC electrical switching is not exposed. BIOS pump control remains unchanged. A crash, USB loss or frozen process cannot be made safe by an exit handler. Keep independent firmware/BIOS thermal protection.\r\n\r\nPhysical acceptance is required for LCD images, RGB colors, wiring and cooling. Automated tests are not certification. No PSU/RAM RGB/cloud/firmware updates. No network server. GPL-3.0-or-later; see LICENSE and THIRD-PARTY-NOTICES.txt."; about.Controls.Add(aboutText);
-        var lightingPage = Page(tabs, "Lighting"); lights = new LightingStudio(() => engine.Latest, rgb); BuildLightingPage(lightingPage);
+        var lightingPage = Page(tabs, "Lighting"); lights = new LightingStudio(() => engine.Latest, rgb, memoryLighting); BuildLightingPage(lightingPage);
         var order = new[] { (dashboard, "Overview"), (coolingPage, "Cooling"), (lightingPage, "Lighting"), (displays, "Displays"), (sensorsPage, "Sensors"), (activityPage, "Processes"), (preferences, "Settings"), (logsPage, "Diagnostics"), (about, "About") };
         navigation = order.Select(entry =>
         {
@@ -239,8 +240,8 @@ internal sealed partial class MainForm : Form
         poll.Value = initial.PollSeconds; appearance.Select((int)initial.Appearance);
         resources.AutoSize = false; resources.Dock = DockStyle.Fill; resources.AutoEllipsis = true; resources.TextAlign = ContentAlignment.BottomLeft; resources.Font = new Font("Segoe UI", 8.5f); resources.Padding = new Padding(8, 0, 0, 0);
         resources.ForeColor = Muted; side.Controls.Add(resources, 0, 3);
-        cooling.Checked = initial.CoolingEnabled; wiring.Checked = initial.CoolingWiringConfirmed; rgb.Checked = initial.RgbEnabled; monitorFans.Checked = initial.MonitorFanController; color.Text = initial.RgbColor; serial.Text = initial.ControllerSerial;
-        TrackSettingsChanges(cooling); TrackSettingsChanges(wiring); TrackSettingsChanges(rgb); TrackSettingsChanges(monitorFans);
+        cooling.Checked = initial.CoolingEnabled; wiring.Checked = initial.CoolingWiringConfirmed; rgb.Checked = initial.RgbEnabled; memoryLighting.Checked = initial.MemoryLighting; memoryLights = initial.Copy().MemoryLights; monitorFans.Checked = initial.MonitorFanController; color.Text = initial.RgbColor; serial.Text = initial.ControllerSerial;
+        TrackSettingsChanges(cooling); TrackSettingsChanges(wiring); TrackSettingsChanges(rgb); TrackSettingsChanges(memoryLighting); TrackSettingsChanges(monitorFans);
         TrackSettingsChanges(color); TrackSettingsChanges(serial); TrackSettingsChanges(poll);
         // Feedback columns must never trigger saving/reapplying settings every poll.
         ports.CellValueChanged += (_, e) =>
@@ -276,6 +277,7 @@ internal sealed partial class MainForm : Form
         Theme.StyleInputs(this);
         hints.SetToolTip(cooling, "Controls only explicitly managed USB ports, not motherboard headers or the BIOS pump. Changing ownership requires Stop and confirmation.");
         hints.SetToolTip(wiring, "Confirm actual fan/pump wiring and independent hardware thermal protection before enabling cooling.");
+        hints.SetToolTip(memoryLighting, "Lights of Corsair Vengeance RGB DDR5 memory. Nothing is stored in the modules; after the PC is switched off they return to their own effect.");
         hints.SetToolTip(rgb, "Global RGB master. Live control is also required. Disable to release lighting control; choose OFF in a port editor to keep that port dark.");
         hints.SetToolTip(monitorFans, "Read RPM and reported duty without changing fan speeds. Requires Live and exclusive access to the TT controller.");
         hints.SetToolTip(color, "Default six-digit RGB hex color, for example 00FFAA. Per-port colors or multi-color effects can override it.");
@@ -390,8 +392,10 @@ internal sealed partial class MainForm : Form
         lights.Schedule = local => RgbSchedule.At(settings, local);
         lights.PortsEdited += edited =>
         {
-            foreach (var port in edited)
+            // Memory first: writing a fan row refreshes the page from everything stored so far.
+            foreach (var port in edited.OrderByDescending(MemoryLight.IsMemory))
             {
+                if (MemoryLight.IsMemory(port)) { memoryLights = [.. memoryLights.Where(m => m.Address != port.Port).Append(MemoryLight.From(port)).OrderBy(m => m.Address)]; QueueSettingsApply(); continue; }
                 // Lighting only: speed, names and wiring keep what the profile holds now.
                 var p = ReadPort(PortRow(port.Port)); Lighting.CopyLighting(port, p);
                 AcceptPortEditorResult(PortRow(port.Port), p, fromStudio: true);
@@ -410,15 +414,31 @@ internal sealed partial class MainForm : Form
             }
             catch (Exception error) { Error(error); }
         };
+        lights.MemoryNotice = MemoryNotice; memoryLighting.CheckedChanged += (_, _) => SyncLights(); memoryLighting.Click += (_, _) =>
+        {
+            if (memoryLighting.Checked && !smokeMode && MessageBox.Show(this, "ThermalDesk will look for Corsair Vengeance RGB DDR5 modules on the memory bus. Modules you then switch on get temporary colors; nothing is stored in them.\n\nDo not use iCUE or another program for memory lights at the same time.\n\nContinue?", "Memory lights", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) memoryLighting.Checked = false;
+        };
         rgb.CheckedChanged += (_, _) => SyncLights(); color.TextChanged += (_, _) => SyncLights();
     }
     private bool syncingLights;
     private void SyncLights()
     {
         if (syncingLights || loadingProfile) return; syncingLights = true;
-        try { lights.ShowProfile(ports.Rows.Cast<DataGridViewRow>().Select(ReadPort), color.Text.Trim(), rgb.Checked); }
+        try { lights.ShowProfile(ports.Rows.Cast<DataGridViewRow>().Select(ReadPort).Concat(memoryLighting.Checked ? memoryLights.Select((m, i) => m.ToPort(i)) : []), color.Text.Trim(), rgb.Checked); }
         catch (Exception error) when (error is ArgumentException or FormatException or InvalidCastException or OverflowException) { } // A half-typed table row; the page follows once it is valid.
         finally { syncingLights = false; }
+    }
+    private string MemoryNotice()
+    {
+        if (!memoryLighting.Checked) return ""; string state = engine.Status.GetValueOrDefault(Engine.MemoryStatusKey, "");
+        if (!engine.Live) return memoryLights.Count == 0 ? "Memory appears here after Start live control." : "";
+        return engine.MemoryModules.Count > 0 ? "" : state.Length == 0 || state.StartsWith("Disabled", StringComparison.Ordinal) ? "Looking for memory…" : state;
+    }
+    // A module found for the first time is only shown. It keeps its own light until someone picks a look.
+    private void AddFoundMemory()
+    {
+        if (!memoryLighting.Checked || loadingProfile) return; var added = engine.MemoryModules.Where(m => memoryLights.All(x => x.Address != m.Address)).ToArray(); if (added.Length == 0) return;
+        memoryLights = [.. memoryLights.Concat(added.Select(m => new MemoryLight { Address = m.Address })).OrderBy(m => m.Address)]; SyncLights(); QueueSettingsApply();
     }
     private void AcceptPortEditorResult(DataGridViewRow row, PortSettings value, bool fromStudio = false)
     {
@@ -455,7 +475,7 @@ internal sealed partial class MainForm : Form
         var s = new Settings { PollSeconds = (int)poll.Value, PreferredGpuId = sensorSelector.Read(), CoolingEnabled = cooling.Checked, CoolingWiringConfirmed = wiring.Checked, RgbEnabled = rgb.Checked, MonitorFanController = monitorFans.Checked, StartLiveAtSignIn = settings.StartLiveAtSignIn, ResumeLastProfileOnLaunch = resumeLastProfile.Checked, ShowTechnicalDetails = technicalDetails.Checked, MinimizeAfterStartup = minimizeAfterStartup.Checked, MinimizeWhenClosed = minimizeWhenClosed.Checked, RgbColor = color.Text.Trim().TrimStart('#'), ControllerSerial = serial.Text.Trim(), Panel = panelEditor.Read(), Aio = aioEditor.Read() };
         s.ProcessMonitorEnabled = processMonitoring.Checked; s.ProcessSampleSeconds = (int)processInterval.Value; s.LogSampleSeconds = (int)logInterval.Value;
         s.AllowMonitoringOnly = sensorSelector.AllowMonitoringOnly; s.Response = studio.ReadResponse();
-        s.LastSessionWasLive = settings.LastSessionWasLive; s.Appearance = (AppAppearance)appearance.SelectedIndex; s.SavedLayouts = shelf.Items.ToList();
+        s.LastSessionWasLive = settings.LastSessionWasLive; s.Appearance = (AppAppearance)appearance.SelectedIndex; s.SavedLayouts = shelf.Items.ToList(); s.MemoryLighting = memoryLighting.Checked; s.MemoryLights = memoryLights.ToList();
         s.ResumeLastProfileOnLaunch = resumeLastProfile.Checked ? true : settings.ResumeLastProfileOnLaunch.HasValue ? false : null;
         s.RgbScheduleEnabled = settings.RgbScheduleEnabled;
         s.RgbScheduleEntries = settings.RgbScheduleEntries.Select(e => new RgbScheduleEntry { Time = e.Time, Days = e.Days, BrightnessPercent = e.BrightnessPercent, Color = e.Color }).ToList();
@@ -553,6 +573,7 @@ internal sealed partial class MainForm : Form
     }
     private void RefreshData()
     {
+        AddFoundMemory();
         var t = engine.Latest with { RenderTime = DateTimeOffset.Now };
         bool stale = engine.PowerPaused || engine.CleanupFailed || engine.Live && TelemetryFreshness.IsStale(t, t.PresentationTime);
         if (processActivityStatus.Visible)
@@ -749,7 +770,7 @@ internal sealed partial class MainForm : Form
         try
         {
             ports.CancelEdit(); settings = next;
-            cooling.Checked = next.CoolingEnabled; wiring.Checked = next.CoolingWiringConfirmed; rgb.Checked = next.RgbEnabled; monitorFans.Checked = next.MonitorFanController;
+            cooling.Checked = next.CoolingEnabled; wiring.Checked = next.CoolingWiringConfirmed; rgb.Checked = next.RgbEnabled; memoryLighting.Checked = next.MemoryLighting; memoryLights = next.Copy().MemoryLights; monitorFans.Checked = next.MonitorFanController;
             color.Text = next.RgbColor; serial.Text = next.ControllerSerial; poll.Value = next.PollSeconds; appearance.Select((int)next.Appearance); Theme.Apply(next.Appearance);
             sensorSelector.LoadSelection(next.PreferredGpuId, next.AllowMonitoringOnly);
             powerExtra.Value = (decimal)next.PowerEstimateExtraWatts; powerEfficiency.Value = (decimal)next.PowerEstimateEfficiencyPercent; powerGpu.Checked = next.PowerEstimateIncludesGpu;
@@ -1015,7 +1036,7 @@ internal sealed partial class MainForm : Form
     {
         RenderPreview(screenshot);
         if (!session.Text.Contains("PROFILE RECOVERY") || !log.Text.StartsWith("STARTUP RECOVERY:")) throw new InvalidOperationException("Recovery reason is not visible in the UI.");
-        if (cooling.Checked || rgb.Checked || monitorFans.Checked || engine.Live) throw new InvalidOperationException("Recovery UI armed a hardware channel.");
+        if (cooling.Checked || rgb.Checked || memoryLighting.Checked || monitorFans.Checked || engine.Live) throw new InvalidOperationException("Recovery UI armed a hardware channel.");
         return 2;
     }
     internal int ExerciseLiveAutomaticSettingsForTest(string screenshot)

@@ -7,6 +7,29 @@ namespace ThermalDesk.App;
 // Explicit, bounded acceptance diagnostics. Never selected by ordinary application startup.
 internal static class HardwareChecks
 {
+    // Do memory colours slow down the temperature readings that cooling depends on?
+    private static void MemoryLightCheck(Dictionary<string, object?> report)
+    {
+        using var monitor = new Monitoring(); for (int i = 0; i < 4; i++) { monitor.Read(); Thread.Sleep(250); }
+        static object Summary(List<double> times) { times.Sort(); return new { count = times.Count, median = times[times.Count / 2], p95 = times[(int)(times.Count * .95)], maximum = times[^1] }; }
+        List<double> Reads(double seconds) { var times = new List<double>(); var all = System.Diagnostics.Stopwatch.StartNew(); while (all.Elapsed.TotalSeconds < seconds) { var one = System.Diagnostics.Stopwatch.StartNew(); monitor.Read(); times.Add(one.Elapsed.TotalMilliseconds); Thread.Sleep(100); } return times; }
+        report["sensorReadMillisecondsBefore"] = Summary(Reads(12));
+        using var lights = new CorsairMemoryLights(new PawnMemoryBus()); var modules = lights.Scan(); report["modules"] = modules; if (modules.Count == 0) throw new IOException("No supported memory found.");
+        var frames = new List<double>(); var errors = new List<string>(); using var stop = new CancellationTokenSource(); var look = new PortSettings { LedCount = CorsairMemory.LedCount, RgbEffect = RgbEffect.RainbowWave, RgbBrightness = 70 }; var empty = new Telemetry(DateTimeOffset.UtcNow, null, null, null, null, null);
+        var sender = new Thread(() =>
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (!stop.IsCancellationRequested && errors.Count < 3)
+            {
+                try { foreach (var m in modules) { var one = System.Diagnostics.Stopwatch.StartNew(); lights.Send(m.Address, Lighting.Frame(look, "FFFFFF", clock.Elapsed.TotalSeconds, empty)); frames.Add(one.Elapsed.TotalMilliseconds); } }
+                catch (IOException e) { errors.Add(e.Message); }
+                Thread.Sleep(100);
+            }
+        }) { Priority = ThreadPriority.BelowNormal };
+        sender.Start(); try { report["sensorReadMillisecondsWithLights"] = Summary(Reads(20)); } finally { stop.Cancel(); sender.Join(); }
+        report["frameMilliseconds"] = Summary(frames); report["frameErrors"] = errors; report["storedInModules"] = false;
+        if (errors.Count > 0) throw new IOException("Some memory frames failed.");
+    }
     public static int Run(string mode, string output)
     {
         var report = new Dictionary<string, object?>
@@ -18,7 +41,8 @@ internal static class HardwareChecks
         int exit = 0;
         try
         {
-            if (mode == "--log-check")
+            if (mode == "--memory-light-check") MemoryLightCheck(report);
+            else if (mode == "--log-check")
             {
                 using var monitor = new ProcessActivityMonitor(); monitor.Read(); Thread.Sleep(5000);
                 var activity = monitor.Read(); var sampler = new ProcessLogSampler();

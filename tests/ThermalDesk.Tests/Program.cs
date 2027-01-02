@@ -418,6 +418,7 @@ RollingEnergyTests.Run(Check);
 PresentationTests.Run(Check);
 HeatProtectionTests.Run(Check, Throws);
 StudioTests.Run(Check);
+MemoryLightTests.Run(Check);
 if (args.Length == 1)
 {
     var supplied = SettingsStore.LoadForImport(Path.GetFullPath(args[0]), false);

@@ -4,7 +4,7 @@ using ThermalDesk.Core;
 
 namespace ThermalDesk.App;
 
-internal sealed class Engine
+internal sealed partial class Engine
 {
     private readonly Func<string, IFanController> openController;
     private readonly Func<Telemetry>? testTelemetry;
@@ -15,8 +15,10 @@ internal sealed class Engine
     private readonly TimeSpan stopWaitTimeout;
     private readonly TimeSpan staleTelemetryGrace;
     public Engine() : this(serial => new FanController(serial), null, Conflicts) { }
-    internal Engine(Func<string, IFanController> controllerFactory, Func<Telemetry>? telemetryReader, Func<string[]> findConflicts, TimeSpan? startupTimeout = null, Func<bool, int, ILcd>? displayFactory = null, TimeSpan? lcdRetryDelay = null, TimeSpan? stopWaitTimeout = null, TimeSpan? staleTelemetryGrace = null)
+    internal Engine(Func<string, IFanController> controllerFactory, Func<Telemetry>? telemetryReader, Func<string[]> findConflicts, TimeSpan? startupTimeout = null, Func<bool, int, ILcd>? displayFactory = null, TimeSpan? lcdRetryDelay = null, TimeSpan? stopWaitTimeout = null, TimeSpan? staleTelemetryGrace = null, Func<IMemoryBus>? memoryBus = null, Func<string[]>? memorySoftware = null, TimeSpan? memoryRetry = null)
     {
+        openMemory = memoryBus ?? (telemetryReader is null ? () => new PawnMemoryBus() : () => throw new InvalidOperationException("Checks never open the real memory bus."));
+        memoryConflicts = memorySoftware ?? (telemetryReader is null ? FindMemorySoftware : () => []); memoryRetryDelay = memoryRetry ?? TimeSpan.FromSeconds(1);
         openController = controllerFactory; testTelemetry = telemetryReader; conflicts = findConflicts;
         initialTemperatureTimeout = startupTimeout ?? TimeSpan.FromSeconds(20);
         if (initialTemperatureTimeout <= TimeSpan.Zero || initialTemperatureTimeout > TimeSpan.FromMinutes(1)) throw new ArgumentOutOfRangeException(nameof(startupTimeout));
@@ -141,6 +143,7 @@ internal sealed class Engine
             workers.Add(Task.Run(() => LcdLoop("480×128 panel", true, token)));
             workers.Add(Task.Run(() => LcdLoop("TOUGHLIQUID AX", false, token)));
             workers.Add(Task.Run(() => FanLoop(s, token)));
+            workers.Add(Task.Factory.StartNew(() => MemoryLoop(token), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
             workers.Add(Task.Run(() => OnlineMedia.Run(() => Volatile.Read(ref current), token)));
             // Process enumeration/PDH must never run on the cooling sensor loop.
             // Mock hardware checks never enumerate the host's real processes.

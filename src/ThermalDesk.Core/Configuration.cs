@@ -188,19 +188,22 @@ public sealed class Settings
     public string ControllerSerial { get; set; } = "";
     public AppAppearance Appearance { get; set; }
     public List<SavedLayout> SavedLayouts { get; set; } = [];
+    // Off until asked for: looking for memory lights already talks to the memory bus.
+    public bool MemoryLighting { get; set; }
+    public List<MemoryLight> MemoryLights { get; set; } = [];
     public CoolingResponse Response { get; set; } = new();
     public DisplaySettings Panel { get; set; } = new();
     public DisplaySettings Aio { get; set; } = new();
     public List<PortSettings> Ports { get; set; } = Enumerable.Range(1, 5).Select(i => new PortSettings { Port = i }).ToList();
     [JsonIgnore]
-    public bool HasUsbSelection => Panel.Enabled || Aio.Enabled || CoolingEnabled || MonitorFanController ||
+    public bool HasUsbSelection => Panel.Enabled || Aio.Enabled || CoolingEnabled || MonitorFanController || MemoryLighting ||
         RgbEnabled && Ports.Any(Lighting.IsManaged);
     [JsonIgnore] public bool HasLiveSelection => AllowMonitoringOnly || HasUsbSelection;
 
     public void Validate()
     {
         if (SchemaVersion != 1) throw new ArgumentException("Unsupported configuration version.");
-        if (Ports is null || Ports.Any(p => p is null) || Panel is null || Aio is null || RgbColor is null || ControllerSerial is null || Response is null || SavedLayouts is null)
+        if (Ports is null || Ports.Any(p => p is null) || Panel is null || Aio is null || RgbColor is null || ControllerSerial is null || Response is null || SavedLayouts is null || MemoryLights is null)
             throw new ArgumentException("Profile contains a null required object or field.");
         if (ControllerSerial.Length > 200 || ControllerSerial.Any(char.IsControl)) throw new ArgumentException("Controller serial must be at most 200 printable characters.");
         Response.Validate();
@@ -216,7 +219,8 @@ public sealed class Settings
             throw new ArgumentException("Exactly five distinct controller ports (1–5) are required.");
         if (RgbColor.Length != 6 || !RgbColor.All(Uri.IsHexDigit)) throw new ArgumentException("RGB color must be six hexadecimal digits.");
         RgbSchedule.Validate(this);
-        if (RgbEnabled && !Ports.Any(Lighting.IsManaged))
+        MemoryLight.Validate(MemoryLights);
+        if (RgbEnabled && !MemoryLighting && MemoryLights.Count == 0 && !Ports.Any(Lighting.IsManaged))
             throw new ArgumentException("Select at least one RGB port for ON or explicit OFF, or disable the global RGB master.");
         foreach (var p in Ports)
         {

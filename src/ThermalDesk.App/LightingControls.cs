@@ -36,6 +36,20 @@ internal static class LightArt
             using var core = new SolidBrush(shown); g.FillEllipse(core, x - dot / 2, y - dot / 2, dot, dot);
         }
     }
+    // A memory module standing in its slot: the light bar fills it from the bottom up.
+    internal static void Stick(Graphics g, RectangleF area, LedColor[]? leds, double strength = 1)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias; float width = Math.Min(area.Width * .62f, area.Height * .3f); var body = new RectangleF(area.X + (area.Width - width) / 2, area.Y, width, area.Height);
+        using (var shape = Theme.Round(body, 7)) using (var fill = new SolidBrush(Theme.Glass)) g.FillPath(fill, shape);
+        int count = leds?.Length ?? CorsairMemory.LedCount; float step = (body.Height - 12) / count, bar = width * .5f;
+        for (int i = 0; i < count; i++)
+        {
+            var led = leds is null ? default : leds[i].Scale(strength); int peak = Math.Max(led.Red, Math.Max(led.Green, led.Blue)); var at = new RectangleF(body.X + (width - bar) / 2, body.Bottom - 6 - (i + 1) * step, bar, step + .6f);
+            double lift = peak == 0 ? 0 : Math.Pow(peak / 255d, .6) * 255 / peak; int Lift(byte v) => (int)Math.Min(255, v * lift); var shown = peak == 0 ? Color.FromArgb(30, 37, 48) : Color.FromArgb(Lift(led.Red), Lift(led.Green), Lift(led.Blue));
+            if (peak > 0) { using var halo = new SolidBrush(Color.FromArgb(46, shown)); g.FillRectangle(halo, body.X + 2, at.Y, width - 4, at.Height); }
+            using var core = new SolidBrush(shown); g.FillRectangle(core, at);
+        }
+    }
     internal static void Strip(Graphics g, RectangleF area, LedColor[] leds)
     {
         using var clip = Theme.Round(area, 5); var state = g.Save(); g.SetClip(clip, CombineMode.Intersect); g.SmoothingMode = SmoothingMode.None; float w = area.Width / leds.Length;
@@ -96,7 +110,7 @@ internal sealed class LightCard : PickTile
     }
     private protected override void PaintContent(Graphics g)
     {
-        int text = title.Height + Font.Height + 8; var art = new RectangleF(8, 8, Width - 16, Math.Max(20, Height - text - 14)); LightArt.Fan(g, art, leds, paused ? .25 : 1);
+        int text = title.Height + Font.Height + 8; var art = new RectangleF(8, 8, Width - 16, Math.Max(20, Height - text - 14)); if (MemoryLight.IsMemory(port)) LightArt.Stick(g, art, leds, paused ? .25 : 1); else LightArt.Fan(g, art, leds, paused ? .25 : 1);
         Caption(g, PortCard.DisplayName(port), new(6, Height - text - 2, Width - 12, title.Height + 2), Theme.Text, font: title);
         Caption(g, State, new(6, Height - Font.Height - 7, Width - 12, Font.Height + 2), State is "Paused" ? Theme.Warning : Theme.Muted);
     }

@@ -84,6 +84,20 @@ The picture is the planned light, not feedback from the hardware.
 LED count must match connected lighting; it is not a fan-speed setting.
 Hover over controls for explanations.
 
+### Memory lights
+
+ThermalDesk can light **Corsair Vengeance RGB DDR5** modules on AMD chipsets.
+
+1. Close iCUE and other programs that control memory lights.
+2. Turn on **RAM** on the Lighting page and confirm. Found modules appear beside the fans.
+3. Pick a scene or an effect. Until then a module keeps its own light.
+
+Colors are temporary: nothing is stored in the modules, and their own effect
+returns after the PC is switched off. ThermalDesk writes only to LED controllers
+that identified themselves in the same session, never to the chips that describe
+or power the memory. Any problem stops memory lighting only; cooling runs separately.
+This needs administrator rights and the PawnIO driver. Other memory is left alone.
+
 **Lighting → Night schedule…** adds timed lighting. Try **Night preset**:
 08:00 restores port brightness, 22:00 makes the managed ports dark. Times use the
 PC's local clock. Choose every day, weekdays or weekend. Each entry stays active
@@ -230,7 +244,7 @@ USB control is limited to these implemented Thermaltake devices:
 | Five-port fan controller | `264A:232B` |
 
 Unknown firmware/descriptors are rejected. This is not universal motherboard,
-RAM RGB, pump or fan-controller support. Check physical compatibility first.
+pump or fan-controller support. RAM lights: see **Memory lights**. Check physical compatibility first.
 
 For low overhead, leave optional process monitoring off unless needed. Longer
 process/log intervals reduce work. Hidden UI refresh slows down automatically;

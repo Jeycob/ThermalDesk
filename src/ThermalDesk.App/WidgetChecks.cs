@@ -52,8 +52,9 @@ internal static class WidgetChecks
             // Parts share nothing and may run as separate processes. Without a
             // selection (CI, build.ps1) every check runs.
             string part = Environment.GetEnvironmentVariable("THERMALDESK_CHECK_PART") ?? "";
-            if (part is not ("" or "rgb" or "controller" or "controller-1" or "controller-2" or "controller-3" or "reliability" or "pages" or "studios" or "presets" or "designer" or "live-1" or "live-2" or "live-3" or "live-4")) throw new ArgumentException("Unknown check part: " + part);
+            if (part is not ("" or "rgb" or "memory" or "controller" or "controller-1" or "controller-2" or "controller-3" or "reliability" or "pages" or "studios" or "presets" or "designer" or "live-1" or "live-2" or "live-3" or "live-4")) throw new ArgumentException("Unknown check part: " + part);
             if (part is "" or "rgb") count += RgbControlChecks.Run();
+            if (part is "" or "memory") count += MemoryLightChecks.Run();
             if (part is "" or "controller") count += ControllerReliabilityChecks.Run();
             if (part.StartsWith("controller-")) count += ControllerReliabilityChecks.Run(part[^1] - '0');
             if (part is "" or "studios") count += StudioChecks.Run(directory);
@@ -72,7 +73,7 @@ internal static class WidgetChecks
                 count += EditorRegressionChecks.Run(directory);
                 count += TelemetryPresentationChecks.Run(directory);
             }
-            if (part is "rgb" or "controller" or "controller-1" or "controller-2" or "controller-3" or "reliability" or "pages" or "studios")
+            if (part is "rgb" or "memory" or "controller" or "controller-1" or "controller-2" or "controller-3" or "reliability" or "pages" or "studios")
             {
                 File.WriteAllText(Path.Combine(directory, "widget-checks.json"), JsonSerializer.Serialize(new { passed = true, part, checks = count, hardwareAccess = false }, Settings.JsonOptions));
                 return 0;
