@@ -9,7 +9,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        Application.SetColorMode(SystemColorMode.Dark);
+        Theme.Apply(AppAppearance.Dark); // Until the profile is known.
         if (args.Length == 2 && args[0] == "--sampler-check") return SensorCadenceChecks.Run(Path.GetFullPath(args[1]));
         try { StartupManager.WaitForPrevious(args); }
         catch (Exception error) { MessageBox.Show(error.Message, "ThermalDesk restart blocked"); return 1; }
@@ -53,6 +53,7 @@ internal static class Program
             var loaded = args.Contains("--render-preview") || args.Contains("--benchmark-preview")
                 ? new StartupProfile(new Settings(), false, "", null) : SettingsStore.LoadForStartup(path);
             var config = loaded.Settings;
+            Theme.Apply(config.Appearance);
             using var form = new MainForm(config, path, startupWarning: loaded.Warning);
             int status = Array.IndexOf(args, "--status-output");
             if (status >= 0)

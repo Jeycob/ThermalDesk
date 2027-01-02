@@ -10,7 +10,8 @@ public enum WidgetSource { Text, CpuTemperature, GpuTemperature, GpuHotSpotTempe
     CpuEnergyLast24hKwh, GpuEnergyLast24hKwh, EstimatedTotalEnergyLast24hKwh }
 public enum WidgetAlignment { Left, Center, Right }
 // Append new values: old saved numeric or named profiles retain their original meaning.
-public enum WidgetKind { Text, RadialGauge, HorizontalGauge, VerticalGauge, RadialSegments, RadialNeedle, RadialRing, RadialSemicircle, LineGraph, BarGraph, OnlineImage }
+public enum WidgetKind { Text, RadialGauge, HorizontalGauge, VerticalGauge, RadialSegments, RadialNeedle, RadialRing, RadialSemicircle, LineGraph, BarGraph, OnlineImage,
+    ArcGauge, AreaGraph, StatTile, PillBar, AnalogClock }
 
 public sealed class LcdWidget
 {
@@ -56,6 +57,9 @@ public sealed class LcdWidget
     public bool GraphAutoScale { get; set; } = true;
     public bool GraphShowLabels { get; set; } = true;
     public float GraphLineWidth { get; set; } = 2;
+    // Read by the styles added in 0.5 only; older styles ignore both.
+    public string Caption { get; set; } = "";
+    public string SecondColor { get; set; } = "";
     public override string ToString() => Name;
 }
 
@@ -82,10 +86,13 @@ public static class WidgetLayout
             w.TextTemplate = RollingEnergyTemplate(w.Source, w.Width);
         }
     }
-    public static bool IsGraph(WidgetKind kind) => kind is WidgetKind.LineGraph or WidgetKind.BarGraph;
-    public static bool IsGauge(WidgetKind kind) => kind is not (WidgetKind.Text or WidgetKind.OnlineImage) && !IsGraph(kind);
+    public static bool IsGraph(WidgetKind kind) => kind is WidgetKind.LineGraph or WidgetKind.BarGraph or WidgetKind.AreaGraph;
+    public static bool IsGauge(WidgetKind kind) => kind is not (WidgetKind.Text or WidgetKind.OnlineImage or WidgetKind.AnalogClock) && !IsGraph(kind);
+    public static bool UsesCaption(WidgetKind kind) => kind is WidgetKind.ArcGauge or WidgetKind.AreaGraph or WidgetKind.StatTile or WidgetKind.PillBar;
+    // A tile may also show text such as the clock; it then simply has no bar.
+    public static bool NeedsNumber(WidgetKind kind) => (IsGauge(kind) || IsGraph(kind)) && kind != WidgetKind.StatTile;
     public static bool IsNumeric(WidgetSource source) => source is not (WidgetSource.Text or WidgetSource.Clock or WidgetSource.Date or WidgetSource.TopCpuProcess or WidgetSource.TopGpuProcess) && !LogWidget.IsLog(source);
-    public static bool IsRadial(WidgetKind kind) => kind is WidgetKind.RadialGauge or WidgetKind.RadialSegments or WidgetKind.RadialNeedle or WidgetKind.RadialRing or WidgetKind.RadialSemicircle;
+    public static bool IsRadial(WidgetKind kind) => kind is WidgetKind.RadialGauge or WidgetKind.RadialSegments or WidgetKind.RadialNeedle or WidgetKind.RadialRing or WidgetKind.RadialSemicircle or WidgetKind.ArcGauge;
     public static void Reframe(DisplaySettings display, int oldWidth, int oldHeight, int newWidth, int newHeight)
     {
         foreach (var w in display.Widgets)
@@ -129,7 +136,11 @@ public static class WidgetLayout
                 !float.IsFinite(w.GaugeSweepAngle) || w.GaugeSweepAngle is < 1 or > 360 || !IsColor(w.GaugeTrackColor) || !IsColor(w.GaugeTextColor, true))
                 throw new ArgumentException($"{w.Name}: invalid gauge range, thickness, angle or track color.");
             if (w.GaugeSegments is < 4 or > 80) throw new ArgumentException($"{w.Name}: use 4–80 gauge segments.");
-            if ((IsGauge(w.Kind) || IsGraph(w.Kind)) && !IsNumeric(w.Source))
+            if (w.Caption is null || w.Caption.Length > 40 || w.Caption.Any(char.IsControl) || !IsColor(w.SecondColor, true))
+                throw new ArgumentException($"{w.Name}: use a caption of at most 40 characters and a six-digit second color, or leave them empty.");
+            if (w.Kind == WidgetKind.AnalogClock && w.Source != WidgetSource.Clock) throw new ArgumentException($"{w.Name}: the analog clock needs the Clock source.");
+            if (w.Kind == WidgetKind.StatTile && LogWidget.IsLog(w.Source)) throw new ArgumentException($"{w.Name}: show logs in a text widget, not a tile.");
+            if (NeedsNumber(w.Kind) && !IsNumeric(w.Source))
                 throw new ArgumentException($"{w.Name}: gauges and graphs need a numeric sensor source.");
             if (w.GraphMinutes is < 1 or > 60 || !float.IsFinite(w.GraphLineWidth) || w.GraphLineWidth is < 1 or > 6)
                 throw new ArgumentException($"{w.Name}: graph history must be 1–60 minutes; line width 1–6 px.");

@@ -75,7 +75,7 @@ internal sealed class CurveCanvas : Control
         }
         PortSettings settings; try { settings = read(); } catch (Exception) { Write("Finish the value in the table to see the curve", small, Theme.Muted, a.Left + a.Width / 2, a.Top + a.Height / 2, TextFormatFlags.HorizontalCenter); return; }
         double coldest = Coldest(settings); PointF At(double temperature, double duty) => View(new(temperature, duty), coldest);
-        using (var grid = new Pen(Color.FromArgb(38, 47, 61)))
+        using (var grid = new Pen(Theme.Grid))
         {
             for (double x = coldest; x <= 100; x += 10) { float px = At(x, 20).X; g.DrawLine(grid, px, a.Top, px, a.Bottom); Write($"{x:0}°", small, Theme.Muted, px, a.Bottom + 6, TextFormatFlags.HorizontalCenter); }
             for (int y = 20; y <= 100; y += 20) { float py = At(coldest, y).Y; g.DrawLine(grid, a.Left, py, a.Right, py); Write($"{y}%", small, Theme.Muted, a.Left - 8, py - small.Height / 2f, TextFormatFlags.Right); }

@@ -7,9 +7,12 @@ public enum ControlMode { Preserve, Fixed, Curve }
 public enum PortRole { Unknown, Fan, Pump }
 public enum TemperatureSource { Cpu, Gpu, Maximum }
 public enum DisplayContent { Dashboard, Image, Screen }
-public enum RgbEffect { Static, Breathing, Blink, ColorCycle, RainbowWave, Temperature, PaletteWave }
+// Append new values only: saved profiles name these effects.
+public enum RgbEffect { Static, Breathing, Blink, ColorCycle, RainbowWave, Temperature, PaletteWave, Gradient, Comet, HeatRing }
 public enum RgbDirection { Forward, Reverse }
 public enum FanPreset { Silent, Custom, Full }
+// Dark first: profiles from before the choice existed keep their look.
+public enum AppAppearance { Dark, Light, System }
 public sealed record CurvePoint(double Temperature, double Duty);
 public sealed record Telemetry(DateTimeOffset Time, double? CpuTemperature, double? GpuTemperature,
     double? CpuLoad, double? GpuLoad, double? MemoryUsedPercent, string Warning = "")
@@ -183,6 +186,8 @@ public sealed class Settings
     public bool RgbScheduleEnabled { get; set; }
     public List<RgbScheduleEntry> RgbScheduleEntries { get; set; } = [];
     public string ControllerSerial { get; set; } = "";
+    public AppAppearance Appearance { get; set; }
+    public List<SavedLayout> SavedLayouts { get; set; } = [];
     public CoolingResponse Response { get; set; } = new();
     public DisplaySettings Panel { get; set; } = new();
     public DisplaySettings Aio { get; set; } = new();
@@ -195,10 +200,11 @@ public sealed class Settings
     public void Validate()
     {
         if (SchemaVersion != 1) throw new ArgumentException("Unsupported configuration version.");
-        if (Ports is null || Ports.Any(p => p is null) || Panel is null || Aio is null || RgbColor is null || ControllerSerial is null || Response is null)
+        if (Ports is null || Ports.Any(p => p is null) || Panel is null || Aio is null || RgbColor is null || ControllerSerial is null || Response is null || SavedLayouts is null)
             throw new ArgumentException("Profile contains a null required object or field.");
         if (ControllerSerial.Length > 200 || ControllerSerial.Any(char.IsControl)) throw new ArgumentException("Controller serial must be at most 200 printable characters.");
         Response.Validate();
+        if (!Enum.IsDefined(Appearance)) throw new ArgumentException("Unknown window appearance.");
         if (PollSeconds is < 1 or > 10) throw new ArgumentException("Polling must be 1–10 seconds.");
         if (ProcessSampleSeconds is < 5 or > 60) throw new ArgumentException("Process sampling must be 5–60 seconds.");
         if (LogSampleSeconds is < 5 or > 60) throw new ArgumentException("Log sampling must be 5–60 seconds.");
@@ -245,6 +251,7 @@ public sealed class Settings
         }
         WidgetLayout.Validate(Panel, 480, 128);
         WidgetLayout.Validate(Aio, 480, 480);
+        LayoutLibrary.Validate(SavedLayouts);
         if (OnlineMediaPolicy.Sources(this).Select(OnlineMediaPolicy.Key).Distinct().Count() > OnlineMediaPolicy.MaxSources)
             throw new ArgumentException("At most four different online sources can be active across both LCDs.");
         if (CoolingEnabled && (!CoolingWiringConfirmed || Ports.All(p => p.Mode == ControlMode.Preserve)))
@@ -259,6 +266,14 @@ public sealed class Settings
         Validate();
         if (!HasLiveSelection)
             throw new ArgumentException("No Live mode is selected. Enable monitoring-only in Sensors, or select an LCD / controller monitoring / RGB / verified cooling port. Preview never opens hardware.");
+    }
+    // Used once, when no profile exists yet. Devices stay off until selected.
+    public static Settings FirstRun()
+    {
+        var s = new Settings();
+        s.Panel.UseCustomLayout = s.Aio.UseCustomLayout = true;
+        s.Panel.Widgets = LcdPresets.Recommended(480, 128); s.Aio.Widgets = LcdPresets.Recommended(480, 480);
+        return s;
     }
     // Reuse serializer metadata instead of rebuilding it on every copy/save/preview.
     public static JsonSerializerOptions JsonOptions { get; } = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
@@ -300,8 +315,8 @@ public static class SettingsStore
     {
         FileStream stream;
         try { stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
-        catch (FileNotFoundException) { return new(); }
-        catch (DirectoryNotFoundException) { return new(); }
+        catch (FileNotFoundException) { return Settings.FirstRun(); }
+        catch (DirectoryNotFoundException) { return Settings.FirstRun(); }
         using (stream)
         {
             if (stream.Length > MaximumProfileBytes) throw new InvalidDataException("Settings exceed the 1 MiB profile limit. Move the original aside before saving a replacement.");

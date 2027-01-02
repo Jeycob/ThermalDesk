@@ -382,7 +382,7 @@ foreach (var shape in new[] { (Width: 480, Height: 128), (Width: 480, Height: 48
 {
     var presets = LcdPresets.Available(shape.Width, shape.Height);
     Check(presets.Select(p => p.Id).Distinct().Count() == presets.Count, "preset IDs are unique per display");
-    Check(presets.Count == (shape.Height == 128 ? 12 : 6), "display has orientation-specific thermal, AI, gaming and power template choices");
+    Check(presets.Count == (shape.Height == 128 ? 20 : 10), "display has orientation-specific modern, thermal, AI, gaming and power template choices");
     foreach (var preset in presets)
     foreach (int rotation in new[] { 0, 90, 180, 270 })
     {
@@ -417,6 +417,7 @@ DailyEnergyTests.Run(Check);
 RollingEnergyTests.Run(Check);
 PresentationTests.Run(Check);
 HeatProtectionTests.Run(Check, Throws);
+StudioTests.Run(Check);
 if (args.Length == 1)
 {
     var supplied = SettingsStore.LoadForImport(Path.GetFullPath(args[0]), false);

@@ -14,11 +14,11 @@ internal sealed class PortEditorForm : Form
     private readonly ToolTip tips = new() { AutoPopDelay = 18000, InitialDelay = 350, ReshowDelay = 100, ShowAlways = true };
     private readonly bool rgbMasterEnabled;
     private bool explicitRgbOff;
-    private readonly Label fanHint = new() { Dock = DockStyle.Fill, ForeColor = Color.Silver };
+    private readonly Label fanHint = new() { Dock = DockStyle.Fill, ForeColor = Theme.Muted };
     private readonly TextBox portName = new();
     private readonly RgbColorEditor color;
     private readonly RgbPaletteEditor palette;
-    private readonly Label lightingHint = new() { AutoSize = false, ForeColor = Color.Silver };
+    private readonly Label lightingHint = new() { AutoSize = false, ForeColor = Theme.Muted };
     private readonly TabControl editorTabs = new() { Dock = DockStyle.Fill };
     private readonly DataGridView points = new();
     private readonly Label status = new() { AutoSize = true };
@@ -30,7 +30,7 @@ internal sealed class PortEditorForm : Form
         this.rgbMasterEnabled = rgbMasterEnabled; explicitRgbOff = settings.RgbOffRequested;
         initial = settings.Copy(); Result = settings.Copy(); Text = $"Port {settings.Port} · Cooling and lighting";
         color = new(settings.RgbColor, fallbackColor); palette = new(settings.RgbPalette);
-        Font = new Font("Segoe UI", 10); BackColor = Theme.Window; ForeColor = Color.White; ClientSize = new(1040, 800); MinimumSize = new(950, 720); StartPosition = FormStartPosition.CenterParent; DoubleBuffered = true;
+        Font = new Font("Segoe UI", 10); BackColor = Theme.Window; ForeColor = Theme.Text; ClientSize = new(1040, 800); MinimumSize = new(950, 720); StartPosition = FormStartPosition.CenterParent; DoubleBuffered = true;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), ColumnCount = 2, RowCount = 4 };
         root.ColumnStyles.Add(new(SizeType.Percent, 42)); root.ColumnStyles.Add(new(SizeType.Percent, 58)); root.RowStyles.Add(new(SizeType.Absolute, 58)); root.RowStyles.Add(new(SizeType.Percent, 100)); root.RowStyles.Add(new(SizeType.Absolute, 105)); root.RowStyles.Add(new(SizeType.Absolute, 48)); Controls.Add(root);
         var warning = new Label { Dock = DockStyle.Fill, ForeColor = Theme.Muted, Text = "Apply changes updates a running Live session without restarting the controller. Cancel keeps your previous settings.\nDuty % is a request, not watts or RPM. Silent is temperature-controlled, never fan-off. BIOS pump control is unchanged." }; root.Controls.Add(warning, 0, 0); root.SetColumnSpan(warning, 2);
@@ -50,7 +50,7 @@ internal sealed class PortEditorForm : Form
         role.SelectedIndexChanged += (_, _) => RefreshRoleLimits();
         portName.Text = settings.Name;
         direction.SelectedItem = settings.RgbDirection.ToString();
-        effect.SelectedIndexChanged += (_, _) => { if ((string?)effect.SelectedItem == nameof(RgbEffect.PaletteWave) && palette.Value.Count == 0) palette.SetColors([fallbackColor, "AA00FF"]); RefreshLightingFields(); RefreshFanFields(); };
+        effect.SelectedIndexChanged += (_, _) => { if ((string?)effect.SelectedItem is string name && Lighting.UsesPalette(Enum.Parse<RgbEffect>(name)) && palette.Value.Count == 0) palette.SetColors([fallbackColor, "AA00FF"]); RefreshLightingFields(); RefreshFanFields(); };
         rgb.CheckedChanged += (_, _) => { explicitRgbOff = !rgb.Checked; RefreshLightingFields(); RefreshFanFields(); }; RefreshLightingFields();
         root.Controls.Add(editorTabs, 0, 1);
         var graphPanel = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3 };
@@ -132,11 +132,11 @@ internal sealed class PortEditorForm : Form
     private void RefreshLightingFields()
     {
         if (effect.SelectedItem is not string selected) return;
-        bool solid = selected is nameof(RgbEffect.Static) or nameof(RgbEffect.Breathing) or nameof(RgbEffect.Blink);
+        var chosen = Enum.Parse<RgbEffect>(selected); bool solid = Lighting.UsesColor(chosen);
         effect.Enabled = brightness.Enabled = rgb.Checked;
-        period.Enabled = rgb.Checked && selected is not (nameof(RgbEffect.Static) or nameof(RgbEffect.Temperature));
-        color.Enabled = rgb.Checked && solid; palette.Enabled = rgb.Checked && selected == nameof(RgbEffect.PaletteWave);
-        direction.Enabled = rgb.Checked && (selected is nameof(RgbEffect.PaletteWave) or nameof(RgbEffect.RainbowWave));
+        period.Enabled = rgb.Checked && Lighting.UsesPeriod(chosen);
+        color.Enabled = rgb.Checked && solid; palette.Enabled = rgb.Checked && Lighting.UsesPalette(chosen);
+        direction.Enabled = rgb.Checked && Lighting.UsesDirection(chosen);
         string detail = !rgb.Checked ? explicitRgbOff ? "OFF selected: sends black LEDs, including at next Live start. The fan keeps running." : "Unchanged: this port's lighting is not selected. Use OFF to explicitly darken it." : solid ? "Port color affects this effect. Global follows the main color; override affects this port only." : selected == nameof(RgbEffect.PaletteWave) ? "Palette colors run in order. Select a swatch to change it; arrows reorder it." : selected == nameof(RgbEffect.Temperature) ? "Colors follow the selected temperature, not the chosen port color." : "This effect generates its own colors. Port color is unused.";
         lightingHint.Text = (rgbMasterEnabled ? "Apply changes updates a running Live session. " : "Main RGB switch is OFF: enable it on the main window for hardware output. ") + detail;
     }
@@ -144,7 +144,7 @@ internal sealed class PortEditorForm : Form
     {
         if (mode.SelectedItem is not string selected) return;
         bool curve = selected == nameof(ControlMode.Curve), fixedMode = selected == nameof(ControlMode.Fixed);
-        source.Enabled = curve || rgb.Checked && (string?)effect.SelectedItem == nameof(RgbEffect.Temperature); minimum.Enabled = curve; fixedDuty.Enabled = fixedMode;
+        source.Enabled = curve || rgb.Checked && effect.SelectedItem is string light && Lighting.UsesTemperature(Enum.Parse<RgbEffect>(light)); minimum.Enabled = curve; fixedDuty.Enabled = fixedMode;
         points.Enabled = curve;
         chart?.Invalidate();
         fanHint.Text = selected == nameof(ControlMode.Preserve) ? "Leave fan speed untouched. The BIOS/vendor setting remains responsible. RGB can still be controlled separately."
@@ -175,7 +175,7 @@ internal sealed class PortEditorForm : Form
         initial.CustomCurveBackup = p.CustomCurveBackup.ToList();
         mode.SelectedItem = p.Mode.ToString(); minimum.Value = p.MinimumDuty; fixedDuty.Value = p.FixedDuty;
         points.Rows.Clear(); foreach (var point in p.Curve) points.Rows.Add(point.Temperature, point.Duty);
-        chart.Invalidate(); RefreshFanFields(); status.ForeColor = Color.Turquoise; status.Text = preset + " selected · click Apply changes";
+        chart.Invalidate(); RefreshFanFields(); status.ForeColor = Theme.Accent; status.Text = preset + " selected · click Apply changes";
     }
     private void ImportTtCurve()
     {
@@ -232,5 +232,5 @@ internal sealed class PortEditorForm : Form
     private void SetPoint(int index, CurvePoint value) { points.Rows[index].Cells[0].Value = Math.Round(value.Temperature, 1); points.Rows[index].Cells[1].Value = Math.Round(value.Duty); chart.Invalidate(); }
     private static ComboBox Choice<T>() where T : struct, Enum { var c = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }; c.Items.AddRange(Enum.GetNames<T>()); return c; }
     private static NumericUpDown Number(int min, int max, int decimals = 0) => new() { Minimum = min, Maximum = max, DecimalPlaces = decimals, Increment = decimals > 0 ? .5m : 1 };
-    private Button Button(string text, Action action) { var b = new ThemedButton(text, text == "Apply changes" ? ButtonLook.Primary : ButtonLook.Normal); b.Click += (_, _) => { try { action(); } catch (Exception e) { status.Text = e.Message; status.ForeColor = Color.Orange; } }; return b; }
+    private Button Button(string text, Action action) { var b = new ThemedButton(text, text == "Apply changes" ? ButtonLook.Primary : ButtonLook.Normal); b.Click += (_, _) => { try { action(); } catch (Exception e) { status.Text = e.Message; status.ForeColor = Theme.Warning; } }; return b; }
 }

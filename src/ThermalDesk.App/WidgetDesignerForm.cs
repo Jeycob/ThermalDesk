@@ -35,7 +35,7 @@ internal sealed class WidgetDesignerForm : Form
         working.UseCustomLayout = true; valid = working.Copy();
         activePage = working.RotateWidgetGroups ? working.Widgets.Where(w => w.Group > 0).Select(w => w.Group).DefaultIfEmpty(0).Min() : -1;
         history = new(working, width, height, working.Widgets.FirstOrDefault()?.Id);
-        Text = title + " · Widget designer"; Font = new Font("Segoe UI", 10); BackColor = Theme.Window; ForeColor = Color.White;
+        Text = title + " · Widget designer"; Font = new Font("Segoe UI", 10); BackColor = Theme.Window; ForeColor = Theme.Text;
         ClientSize = new Size(1120, 740); MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterParent;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
         root.RowStyles.Add(new(SizeType.Absolute, 42)); root.RowStyles.Add(new(SizeType.Absolute, 78)); root.RowStyles.Add(new(SizeType.Absolute, 38)); root.RowStyles.Add(new(SizeType.Percent, 100)); root.RowStyles.Add(new(SizeType.Absolute, 52)); Controls.Add(root);
@@ -65,25 +65,25 @@ internal sealed class WidgetDesignerForm : Form
         tools.Controls.Add(MakeButton("Font…", PickFont)); tools.Controls.Add(MakeButton("Canvas color…", PickBackground)); tools.Controls.Add(MakeButton("Defaults", Defaults)); tools.Controls.Add(MakeButton("Export PNG…", Export)); root.Controls.Add(tools, 0, 1);
         var pages = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
         pages.Controls.Add(new Label { Text = "Preview page", AutoSize = true, Margin = new Padding(3, 6, 8, 0) }); pages.Controls.Add(previewPage);
-        pages.Controls.Add(new Label { Text = "Page 0 stays visible on every page", AutoSize = true, ForeColor = Color.Silver, Margin = new Padding(10, 6, 0, 0) });
+        pages.Controls.Add(new Label { Text = "Page 0 stays visible on every page", AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(10, 6, 0, 0) });
         root.Controls.Add(pages, 0, 2);
         var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
         columns.ColumnStyles.Add(new(SizeType.Absolute, 170)); columns.ColumnStyles.Add(new(SizeType.Percent, 100)); columns.ColumnStyles.Add(new(SizeType.Absolute, 315)); root.Controls.Add(columns, 0, 3);
-        list.BackColor = Theme.Card; list.ForeColor = Color.White; list.BorderStyle = BorderStyle.None;
+        list.BackColor = Theme.Card; list.ForeColor = Theme.Text; list.BorderStyle = BorderStyle.None;
         list.FormattingEnabled = true; list.Format += (_, e) => { if (e.ListItem is LcdWidget w) e.Value = $"{(w.Group == 0 ? "Always" : "Page " + w.Group)} · {w.Name}"; };
         columns.Controls.Add(list, 0, 0);
         canvas = new DesignerCanvas(() => working, () => Selected, telemetry, canvasWidth, canvasHeight, width == height, () => activePage);
         columns.Controls.Add(canvas, 1, 0); columns.Controls.Add(properties, 2, 0);
         properties.BackColor = properties.ViewBackColor = Theme.Card;
-        properties.ForeColor = properties.ViewForeColor = Color.White;
+        properties.ForeColor = properties.ViewForeColor = Theme.Text;
         properties.LineColor = Color.FromArgb(34, 50, 65);
         properties.CategorySplitterColor = Theme.Window;
         properties.CategoryForeColor = Theme.Accent;
         properties.SelectedItemWithFocusBackColor = Color.FromArgb(32, 89, 111);
-        properties.SelectedItemWithFocusForeColor = Color.White;
+        properties.SelectedItemWithFocusForeColor = Theme.Text;
         properties.DisabledItemForeColor = Color.FromArgb(165, 180, 195);
         properties.ViewBorderColor = properties.HelpBorderColor = Color.FromArgb(52, 72, 91);
-        properties.HelpBackColor = BackColor; properties.HelpForeColor = Color.White;
+        properties.HelpBackColor = BackColor; properties.HelpForeColor = Theme.Text;
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 }; footer.ColumnStyles.Add(new(SizeType.Percent, 100)); footer.ColumnStyles.Add(new(SizeType.Absolute, 110)); footer.ColumnStyles.Add(new(SizeType.Absolute, 110)); footer.Controls.Add(status, 0, 0);
         footer.Controls.Add(MakeButton("Cancel", () => { DialogResult = DialogResult.Cancel; Close(); }), 1, 0);
         var apply = MakeButton("Apply layout", () => { if (Commit()) { DialogResult = DialogResult.OK; Close(); } }); footer.Controls.Add(apply, 2, 0); root.Controls.Add(footer, 0, 4);
@@ -111,7 +111,7 @@ internal sealed class WidgetDesignerForm : Form
     private LcdWidget? Selected => list.SelectedItem as LcdWidget;
     private static Button MakeButton(string title, Action action)
     {
-        var button = new Button { Text = title, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Raised, ForeColor = Color.White, Margin = new Padding(3), Padding = new Padding(4) };
+        var button = new Button { Text = title, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Raised, ForeColor = Theme.Text, Margin = new Padding(3), Padding = new Padding(4) };
         button.Click += (_, _) => { try { action(); } catch (Exception e) { MessageBox.Show(e.Message, "Widget designer", MessageBoxButtons.OK, MessageBoxIcon.Warning); } }; return button;
     }
     private void Rebind(string? id)
@@ -144,7 +144,7 @@ internal sealed class WidgetDesignerForm : Form
     {
         string? selectedId = Selected?.Id;
         try { WidgetLayout.Validate(working, physicalWidth, physicalHeight); history.Record(working, selectedId); valid = working.Copy(); status.ForeColor = Theme.Accent; status.Text = $"{working.Widgets.Count}/40 widgets · Preview until Apply layout · then saved/applied automatically."; Rebind(selectedId); UpdateHistoryButtons(); return true; }
-        catch (ArgumentException e) { working = valid.Copy(); Rebind(selectedId); status.ForeColor = Color.Orange; status.Text = e.Message; return false; }
+        catch (ArgumentException e) { working = valid.Copy(); Rebind(selectedId); status.ForeColor = Theme.Warning; status.Text = e.Message; return false; }
     }
     private void UpdateHistoryButtons() { undo.Enabled = history.CanUndo; redo.Enabled = history.CanRedo; }
     private void RestoreHistory(bool forward)
@@ -541,7 +541,8 @@ internal sealed class WidgetKindConverter() : EnumConverter(typeof(WidgetKind))
         WidgetKind.Text => "Text / sensor value", WidgetKind.HorizontalGauge => "Horizontal bar", WidgetKind.VerticalGauge => "Vertical bar",
         WidgetKind.RadialGauge => "Radial arc", WidgetKind.RadialSegments => "Radial segments", WidgetKind.RadialNeedle => "Radial needle",
         WidgetKind.RadialRing => "Radial full ring", WidgetKind.RadialSemicircle => "Radial semicircle",
-        WidgetKind.LineGraph => "Line graph · history", WidgetKind.BarGraph => "Bar graph · history", WidgetKind.OnlineImage => "Online image / webcam", _ => value.ToString()
+        WidgetKind.LineGraph => "Line graph · history", WidgetKind.BarGraph => "Bar graph · history", WidgetKind.OnlineImage => "Online image / webcam",
+        WidgetKind.ArcGauge => "Arc gauge", WidgetKind.AreaGraph => "Area graph · history", WidgetKind.StatTile => "Tile", WidgetKind.PillBar => "Slim bar", WidgetKind.AnalogClock => "Analog clock", _ => value.ToString()
     };
     public override object? ConvertTo(ITypeDescriptorContext? context, CultureInfo? culture, object? value, Type destinationType) => destinationType == typeof(string) && value is WidgetKind kind ? Label(kind) : base.ConvertTo(context, culture, value, destinationType);
     public override object? ConvertFrom(ITypeDescriptorContext? context, CultureInfo? culture, object value) => value is string text && Enum.GetValues<WidgetKind>().FirstOrDefault(k => Label(k) == text) is var kind && Label(kind) == text ? kind : base.ConvertFrom(context, culture, value);

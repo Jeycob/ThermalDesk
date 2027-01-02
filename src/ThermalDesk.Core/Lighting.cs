@@ -28,11 +28,24 @@ public static class Lighting
             for (int i = 0; i < colors.Length; i++) colors[i] = colors[i].Scale(schedule.BrightnessPercent / 100d);
         return colors;
     }
+    // Which settings change the picture of an effect; editors enable only those.
+    public static bool UsesColor(RgbEffect effect) => effect is RgbEffect.Static or RgbEffect.Breathing or RgbEffect.Blink or RgbEffect.Comet;
+    public static bool UsesPalette(RgbEffect effect) => effect is RgbEffect.PaletteWave or RgbEffect.Gradient;
+    public static bool UsesPeriod(RgbEffect effect) => effect is not (RgbEffect.Static or RgbEffect.Gradient) && !UsesTemperature(effect);
+    public static bool UsesDirection(RgbEffect effect) => effect is RgbEffect.RainbowWave or RgbEffect.PaletteWave or RgbEffect.Comet;
+    public static bool UsesTemperature(RgbEffect effect) => effect is RgbEffect.Temperature or RgbEffect.HeatRing;
+    // Copies everything that belongs to lighting and nothing that belongs to cooling or wiring.
+    public static void CopyLighting(PortSettings from, PortSettings to)
+    {
+        to.Rgb = from.Rgb; to.RgbOffRequested = from.RgbOffRequested; to.LedCount = from.LedCount;
+        to.RgbEffect = from.RgbEffect; to.RgbColor = from.RgbColor; to.RgbBrightness = from.RgbBrightness;
+        to.RgbPeriodSeconds = from.RgbPeriodSeconds; to.RgbDirection = from.RgbDirection; to.RgbPalette = from.RgbPalette.ToList();
+    }
     public static void ValidatePalette(PortSettings port)
     {
         if (!Enum.IsDefined(port.RgbDirection) || port.RgbPalette is null || port.RgbPalette.Count > 8 ||
             port.RgbPalette.Any(c => c is null || !WidgetLayout.IsColor(c)) ||
-            (port.RgbPalette.Count == 1) || (port.RgbEffect == RgbEffect.PaletteWave && port.RgbPalette.Count < 2))
+            (port.RgbPalette.Count == 1) || (UsesPalette(port.RgbEffect) && port.RgbPalette.Count < 2))
             throw new ArgumentException($"Port {port.Port}: RGB palette needs 2–8 six-digit hex colors; select a valid direction.");
     }
     public static LedColor[] Frame(PortSettings port, string fallback, double elapsedSeconds, Telemetry telemetry)
@@ -46,13 +59,15 @@ public static class Lighting
         if (port.RgbEffect == RgbEffect.Breathing) brightness *= .08 + .92 * (.5 - .5 * Math.Cos(phase * Math.Tau));
         if (port.RgbEffect == RgbEffect.Blink && phase >= .5) brightness = 0;
         if (port.RgbEffect == RgbEffect.ColorCycle) color = Hsv(phase);
-        if (port.RgbEffect == RgbEffect.Temperature)
+        double? heat = null;
+        if (UsesTemperature(port.RgbEffect))
         {
             double? temperature = port.Source switch { TemperatureSource.Cpu => telemetry.CpuTemperature, TemperatureSource.Gpu => telemetry.GpuTemperature, _ => telemetry.CpuTemperature.HasValue && telemetry.GpuTemperature.HasValue ? Math.Max(telemetry.CpuTemperature.Value, telemetry.GpuTemperature.Value) : null };
             color = temperature.HasValue && double.IsFinite(temperature.Value) ? Hsv((1 - Math.Clamp((temperature.Value - 30) / 55, 0, 1)) * .5) : new(255, 160, 0);
+            heat = temperature.HasValue && double.IsFinite(temperature.Value) ? Math.Clamp((temperature.Value - 30) / 55, 0, 1) : null;
         }
         var colors = new LedColor[port.LedCount];
-        var palette = port.RgbEffect == RgbEffect.PaletteWave ? port.RgbPalette.Select(LedColor.Parse).ToArray() : [];
+        var palette = UsesPalette(port.RgbEffect) ? port.RgbPalette.Select(LedColor.Parse).ToArray() : [];
         for (int i = 0; i < colors.Length; i++)
         {
             double position = (phase + (double)i / colors.Length) % 1;
@@ -60,10 +75,21 @@ public static class Lighting
             {
                 RgbEffect.RainbowWave => Hsv(position),
                 RgbEffect.PaletteWave => InterpolatePalette(palette, position),
+                RgbEffect.Gradient => InterpolatePalette(palette, (double)i / colors.Length),
+                RgbEffect.Comet => color.Scale(CometLevel(phase * colors.Length - i, colors.Length)),
+                // Without a reading the whole ring is amber, like the temperature colour.
+                RgbEffect.HeatRing => color.Scale(heat is { } filled ? Math.Clamp(filled * colors.Length - i, .05, 1) : 1),
                 _ => color
             }).Scale(brightness);
         }
         return colors;
+    }
+    // Head at full level, a tail fading over half the ring, and a soft front edge.
+    private static double CometLevel(double behind, int count)
+    {
+        behind = (behind % count + count) % count; double tail = Math.Max(1, count * .5);
+        if (behind > count - 1) return Math.Max(behind - (count - 1), behind < tail ? Math.Pow(1 - behind / tail, 2) : 0);
+        return behind < tail ? Math.Pow(1 - behind / tail, 2) : 0;
     }
     private static LedColor InterpolatePalette(LedColor[] colors, double position)
     {

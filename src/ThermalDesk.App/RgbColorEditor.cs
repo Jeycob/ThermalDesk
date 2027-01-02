@@ -32,7 +32,7 @@ internal sealed class RgbColorEditor : UserControl
     public RgbColorEditor(string value, string globalColor)
     {
         fallback = Normalize(globalColor); DoubleBuffered = true; Height = 155; MinimumSize = new(190, 155);
-        choose.BackColor = Theme.Raised; choose.ForeColor = Color.White; hex.BackColor = Theme.Card; hex.ForeColor = Color.White;
+        choose.BackColor = Theme.Raised; choose.ForeColor = Theme.Text; hex.BackColor = Theme.Card; hex.ForeColor = Theme.Text;
         tips.SetToolTip(useGlobal, "Follow the main window's global RGB color. Click a preset or Choose color to use a separate color on this port.");
         tips.SetToolTip(choose, "Open the standard color picker. Choosing a color automatically disables Use global color.");
         tips.SetToolTip(hex, "Optional exact RGB value: six hexadecimal digits, for example FF9700 (orange). You can use the picker instead.");
@@ -80,7 +80,7 @@ internal sealed class RgbColorEditor : UserControl
         hex.Enabled = !UseGlobal;
         swatch.BackColor = ReadColor();
         hint.Text = UseGlobal ? $"Global: #{fallback}" : "Override for this port only";
-        hint.ForeColor = Color.Silver;
+        hint.ForeColor = Theme.Muted;
     }
     internal static string Normalize(string value)
     {
@@ -167,7 +167,7 @@ internal sealed class RgbPaletteEditor : UserControl
             {
                 int index = i; var value = FrameRenderer.ParseColor(colors[i]);
                 var button = new ColorChip { Text = $"{i + 1}  #{colors[i]}", BackColor = value, ForeColor = value.GetBrightness() < .52 ? Color.White : Color.Black, Width = 100, Height = 29, FlatStyle = FlatStyle.Flat, Margin = new(2), UseVisualStyleBackColor = false };
-                button.FlatAppearance.BorderSize = i == selected ? 2 : 1; button.FlatAppearance.BorderColor = i == selected ? Color.White : Color.FromArgb(70, 90, 105);
+                button.FlatAppearance.BorderSize = i == selected ? 2 : 1; button.FlatAppearance.BorderColor = i == selected ? Theme.Text : Theme.Border;
                 tips.SetToolTip(button, "Click to select and edit this color; Cancel keeps its color and leaves it selected for the arrow / Remove buttons.");
                 button.Click += (_, _) =>
                 {

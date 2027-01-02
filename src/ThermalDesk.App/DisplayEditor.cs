@@ -15,7 +15,7 @@ internal sealed class DisplayEditor : CardBox
     private readonly NumericUpDown frames = new() { Minimum = 1, Maximum = 10 };
     private readonly CheckBox cycle = new ToggleSwitch { Text = "Rotate widget pages", AutoSize = true };
     private readonly NumericUpDown cycleSeconds = new() { Minimum = 1, Maximum = 3600 };
-    private readonly Label connection = new() { Dock = DockStyle.Fill, AutoEllipsis = true, ForeColor = Color.Silver, Text = "Offline editor · hardware is opened only in a live session" };
+    private readonly Label connection = new() { Dock = DockStyle.Fill, AutoEllipsis = true, ForeColor = Theme.Muted, Text = "Offline editor · hardware is opened only in a live session" };
     private readonly Panel scroll = new() { Dock = DockStyle.Fill, AutoScroll = true };
     private readonly Button editWidgets = new ThemedButton("Edit widgets…");
     private readonly ComboBox layoutPreset = new() { DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 360 };
@@ -25,7 +25,7 @@ internal sealed class DisplayEditor : CardBox
     public DisplayEditor(string title, DisplaySettings s, int width, int height, Func<Telemetry> telemetry)
     {
         design = s.Copy();
-        Text = title; Dock = DockStyle.Fill; ForeColor = Color.White; Padding = new Padding(16); Margin = new Padding(5);
+        Text = title; Dock = DockStyle.Fill; ForeColor = Theme.Text; Padding = new Padding(16); Margin = new Padding(5);
         var grid = new BufferedTableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 14 };
         grid.ColumnStyles.Add(new(SizeType.Absolute, 115)); grid.ColumnStyles.Add(new(SizeType.Percent, 100));
         for (int row = 0; row < 14; row++) grid.RowStyles.Add(new(SizeType.Absolute, row == 13 ? 60 : row == 2 ? 46 : 38));

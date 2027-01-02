@@ -52,11 +52,14 @@ internal static class WidgetChecks
             // Parts share nothing and may run as separate processes. Without a
             // selection (CI, build.ps1) every check runs.
             string part = Environment.GetEnvironmentVariable("THERMALDESK_CHECK_PART") ?? "";
-            if (part is not ("" or "controller" or "pages" or "designer")) throw new ArgumentException("Unknown check part: " + part);
+            if (part is not ("" or "rgb" or "controller" or "reliability" or "pages" or "presets" or "designer" or "live")) throw new ArgumentException("Unknown check part: " + part);
+            if (part is "" or "rgb") count += RgbControlChecks.Run();
             if (part is "" or "controller")
             {
-                count += RgbControlChecks.Run();
                 count += ControllerReliabilityChecks.Run();
+            }
+            if (part is "" or "reliability")
+            {
                 count += PowerLifecycleChecks.Run();
                 count += ReliabilityChecks.Run();
             }
@@ -70,12 +73,12 @@ internal static class WidgetChecks
                 count += EditorRegressionChecks.Run(directory);
                 count += TelemetryPresentationChecks.Run(directory);
             }
-            if (part is "controller" or "pages")
+            if (part is "rgb" or "controller" or "reliability" or "pages")
             {
                 File.WriteAllText(Path.Combine(directory, "widget-checks.json"), JsonSerializer.Serialize(new { passed = true, part, checks = count, hardwareAccess = false }, Settings.JsonOptions));
                 return 0;
             }
-            foreach (var shape in new[] { (Width: 480, Height: 128), (Width: 480, Height: 480) })
+            if (part is "" or "presets") foreach (var shape in new[] { (Width: 480, Height: 128), (Width: 480, Height: 480) })
             {
                 using var editor = new DisplayEditor("Offline preset checks", new DisplaySettings { Brightness = 43, FramesPerSecond = 3 }, shape.Width, shape.Height, () => t);
                 count += editor.ExercisePresetsForTest(shape.Width, shape.Height);
@@ -99,7 +102,7 @@ internal static class WidgetChecks
                     }
                     var logical = WidgetLayout.Canvas(s, shape.Width, shape.Height);
                     using var measureImage = new Bitmap(logical.Width, logical.Height); using var graphics = Graphics.FromImage(measureImage);
-                    foreach (var widget in s.Widgets.Where(w => w.Kind == WidgetKind.Text || w.GaugeShowText))
+                    foreach (var widget in s.Widgets.Where(w => w.Kind == WidgetKind.Text || w.GaugeShowText && w.Kind < WidgetKind.ArcGauge)) // newer styles fit their own text
                     {
                         using var font = new Font(widget.FontFamily, widget.FontSize, widget.Bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
                         var value = WidgetLayout.Format(widget, t with { CpuTemperature = 100, GpuTemperature = 100, CpuLoad = 100, GpuLoad = 100, MemoryUsedPercent = 100 });
@@ -110,6 +113,19 @@ internal static class WidgetChecks
                     }
                 }
             }
+            if (part is "" or "presets") ModernWidgetChecks.Run(Check, t, directory);
+            if (part == "presets")
+            {
+                File.WriteAllText(Path.Combine(directory, "widget-checks.json"), JsonSerializer.Serialize(new { passed = true, part, checks = count, hardwareAccess = false }, Settings.JsonOptions));
+                return 0;
+            }
+            var profile = new Settings();
+            profile.Panel.UseCustomLayout = profile.Aio.UseCustomLayout = true;
+            profile.Panel.Widgets = WidgetLayout.Defaults(480, 128); profile.Aio.Widgets = WidgetLayout.Defaults(480, 480);
+            string path = Path.Combine(directory, "widget-profile.json"); SettingsStore.Save(path, profile); var restored = SettingsStore.Load(path);
+            Check(restored.Aio.Widgets.Count == 7 && restored.Panel.Widgets.Count == 5, "Profile must round-trip both independent layouts.");
+            if (part is "" or "designer")
+            {
             Check(FrameRenderer.FormatTemperature(100) == "100 °C", "Built-in LCD dashboard shows explicit Celsius units");
             Check(FrameRenderer.FormatTemperature(null) == "—" && FrameRenderer.FormatTemperature(double.NaN) == "—", "Built-in dashboard never formats missing or non-finite temperatures as valid data");
             foreach (var size in new[] { (480, 128), (480, 480) })
@@ -142,11 +158,6 @@ internal static class WidgetChecks
                 Check(image.Width == size.Item1 && image.Height == size.Item2, "Rotation must preserve physical output resolution.");
                 image.Save(Path.Combine(directory, $"widgets-{size.Item1}x{size.Item2}-{rotation}.png"), ImageFormat.Png);
             }
-            var profile = new Settings();
-            profile.Panel.UseCustomLayout = profile.Aio.UseCustomLayout = true;
-            profile.Panel.Widgets = WidgetLayout.Defaults(480, 128); profile.Aio.Widgets = WidgetLayout.Defaults(480, 480);
-            string path = Path.Combine(directory, "widget-profile.json"); SettingsStore.Save(path, profile); var restored = SettingsStore.Load(path);
-            Check(restored.Aio.Widgets.Count == 7 && restored.Panel.Widgets.Count == 5, "Profile must round-trip both independent layouts.");
             using (var form = new WidgetDesignerForm("TOUGHLIQUID AX · 480 × 480", restored.Aio, 480, 480, () => t))
             { form.RenderForTest(Path.Combine(directory, "designer-round.png")); Check(form.Result.Widgets.Count == 7, "Designer must keep widgets."); count += form.ExerciseForTest(); Check(restored.Aio.Widgets.Count == 7, "Editing a dialog must not mutate its input profile."); }
             using (var form = new WidgetDesignerForm("3.9-inch LCD · 480 × 128", restored.Panel, 480, 128, () => t))
@@ -165,6 +176,12 @@ internal static class WidgetChecks
                 var selector = new SensorSelector("missing-saved-gpu", () => sourceTelemetry); sourceForm.Controls.Add(selector);
                 count += selector.ExerciseForTest(); sourceForm.Show(); sourceForm.PerformLayout(); Application.DoEvents();
                 using var image = new Bitmap(sourceForm.Width, sourceForm.Height); sourceForm.DrawToBitmap(image, new Rectangle(Point.Empty, sourceForm.Size)); image.Save(Path.Combine(directory, "sensor-selector.png"), ImageFormat.Png);
+            }
+            }
+            if (part == "designer")
+            {
+                File.WriteAllText(Path.Combine(directory, "widget-checks.json"), JsonSerializer.Serialize(new { passed = true, part, checks = count, hardwareAccess = false }, Settings.JsonOptions));
+                return 0;
             }
             var allFans = new Settings { CoolingEnabled = true, CoolingWiringConfirmed = true, PollSeconds = 10 };
             foreach (var port in allFans.Ports) { port.Role = PortRole.Fan; port.Mode = ControlMode.Fixed; port.FixedDuty = 65; port.MinimumDuty = 30; port.Curve = [new(20, 45), new(100, 45)]; }

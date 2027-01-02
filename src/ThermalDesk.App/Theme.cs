@@ -4,13 +4,8 @@ namespace ThermalDesk.App;
 
 // One palette for the whole application. Text/background pairs keep at least
 // 4.5:1 contrast; orange and red are reserved for states that need attention.
-internal static class Theme
+internal static partial class Theme
 {
-    public static readonly Color Window = Color.FromArgb(14, 18, 25), Sidebar = Color.FromArgb(9, 12, 17), Card = Color.FromArgb(23, 29, 39),
-        Raised = Color.FromArgb(36, 45, 59), Border = Color.FromArgb(48, 59, 75), Text = Color.FromArgb(237, 242, 248), Muted = Color.FromArgb(154, 168, 186),
-        Accent = Color.FromArgb(45, 212, 176), AccentSoft = Color.FromArgb(22, 62, 60), Warning = Color.FromArgb(255, 190, 92), Danger = Color.FromArgb(255, 112, 112),
-        Cpu = Color.FromArgb(104, 170, 255), Gpu = Color.FromArgb(189, 156, 255);
-
     public static GraphicsPath Round(RectangleF bounds, float radius)
     {
         float d = Math.Max(1, Math.Min(radius * 2, Math.Min(bounds.Width, bounds.Height)));
@@ -142,15 +137,15 @@ internal sealed class ThemedButton : Button
     {
         var g = e.Graphics; var behind = Theme.Behind(this); g.Clear(behind);
         Color fill = look switch { ButtonLook.Primary => Theme.Accent, ButtonLook.Navigation => Selected ? Theme.AccentSoft : behind, ButtonLook.Quiet => behind, _ => Theme.Raised };
-        Color text = look switch { ButtonLook.Primary => Theme.Sidebar, ButtonLook.Navigation => Selected ? Theme.Text : Theme.Muted, _ => Theme.Text };
+        Color text = look switch { ButtonLook.Primary => Theme.OnAccent, ButtonLook.Navigation => Selected ? Theme.Text : Theme.Muted, _ => Theme.Text };
         if (!Enabled) { fill = look == ButtonLook.Primary ? Theme.AccentSoft : fill; text = look == ButtonLook.Primary ? Theme.Accent : Theme.Muted; }
-        else if (pressed) fill = ControlPaint.Dark(fill, .02f);
-        else if (hover && !(look == ButtonLook.Navigation && Selected)) fill = look is ButtonLook.Navigation or ButtonLook.Quiet ? Theme.Raised : ControlPaint.Light(fill, .12f);
+        else if (pressed) fill = Theme.Blend(fill, Theme.Text, .16);
+        else if (hover && !(look == ButtonLook.Navigation && Selected)) fill = look is ButtonLook.Navigation or ButtonLook.Quiet ? Theme.Raised : Theme.Blend(fill, Theme.Text, .09);
         Theme.FillRound(g, ClientRectangle, 7, fill, look == ButtonLook.Normal ? Theme.Border : null);
         if (look == ButtonLook.Navigation && Selected) Theme.FillRound(g, new RectangleF(0, 8, 4, Height - 16), 2, Theme.Accent);
         var area = look == ButtonLook.Navigation ? new Rectangle(18, 0, Width - 22, Height) : ClientRectangle;
         TextRenderer.DrawText(g, Text, Font, area, text, fill, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | (look == ButtonLook.Navigation ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter));
-        if (Focused && ShowFocusCues) { g.SmoothingMode = SmoothingMode.AntiAlias; using var path = Theme.Round(RectangleF.Inflate(ClientRectangle, -2.5f, -2.5f), 6); using var pen = new Pen(look == ButtonLook.Primary ? Theme.Sidebar : Theme.Accent, 1.5f); g.DrawPath(pen, path); }
+        if (Focused && ShowFocusCues) { g.SmoothingMode = SmoothingMode.AntiAlias; using var path = Theme.Round(RectangleF.Inflate(ClientRectangle, -2.5f, -2.5f), 6); using var pen = new Pen(look == ButtonLook.Primary ? Theme.OnAccent : Theme.Accent, 1.5f); g.DrawPath(pen, path); }
     }
 }
 
@@ -169,7 +164,7 @@ internal sealed class ToggleSwitch : CheckBox
         var g = e.Graphics; var behind = Theme.Behind(this); g.Clear(behind);
         var track = new RectangleF(1, (Height - 20) / 2f, 36, 20);
         Theme.FillRound(g, track, 10, !Enabled ? Theme.Raised : Checked ? Theme.Accent : Theme.Raised, Checked ? Theme.Accent : Theme.Muted);
-        using var knob = new SolidBrush(Checked ? Theme.Sidebar : Theme.Text); g.FillEllipse(knob, Checked ? track.Right - 17 : track.Left + 3, track.Top + 3, 14, 14);
+        using var knob = new SolidBrush(Checked && Enabled ? Theme.OnAccent : Theme.Muted); g.FillEllipse(knob, Checked ? track.Right - 17 : track.Left + 3, track.Top + 3, 14, 14);
         TextRenderer.DrawText(g, Text, Font, new Rectangle(44, 0, Math.Max(1, Width - 44), Height), Enabled ? Theme.Text : Theme.Muted, behind, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPrefix);
         if (Focused && ShowFocusCues) { using var pen = new Pen(Theme.Accent, 1.5f); using var path = Theme.Round(RectangleF.Inflate(track, 0, 2.5f), 12); g.DrawPath(pen, path); }
     }
@@ -212,15 +207,15 @@ internal sealed class SegmentedChoice : Control
         {
             bool on = i == selected; Color fill = on ? Enabled ? Theme.Accent : Theme.Raised : i == hover && Enabled ? Theme.Raised : Theme.Window;
             if (on || i == hover && Enabled) Theme.FillRound(g, RectangleF.Inflate(areas[i], -3, -3), 5, fill);
-            TextRenderer.DrawText(g, options[i], Font, Rectangle.Round(areas[i]), on && Enabled ? Theme.Sidebar : Enabled ? Theme.Text : Theme.Muted, fill, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, options[i], Font, Rectangle.Round(areas[i]), on && Enabled ? Theme.OnAccent : Enabled ? Theme.Text : Theme.Muted, fill, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
     }
 }
 
 // Label, live value and track in one control: drag, wheel or arrow keys.
-internal sealed class ValueSlider : Control
+internal sealed class ValueSlider : Control, IThemed
 {
-    private readonly double minimum, maximum; private readonly Func<double, string> format; private readonly Color color;
+    private readonly double minimum, maximum; private readonly Func<double, string> format; private Color color;
     private double value; private bool dragging;
     public event Action<double>? Changed;
     public ValueSlider(string name, double minimum, double maximum, Func<double, string> format, Color? color = null)
@@ -229,6 +224,7 @@ internal sealed class ValueSlider : Control
         AccessibleRole = AccessibleRole.Slider; TabStop = true; Height = 46; Dock = DockStyle.Fill; Margin = new Padding(8, 3, 8, 3); Font = new Font("Segoe UI", 9.5f);
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
     }
+    void IThemed.Recolor(Func<Color, Color> map) => color = map(color);
     internal double Value => value;
     internal void SetValue(double next) { next = Math.Clamp(Math.Round(next), minimum, maximum); if (next == value) return; value = next; AccessibleDescription = format(value); Invalidate(); }
     internal void Edit(double next) { double before = value; SetValue(next); if (value != before) Changed?.Invoke(value); }
@@ -263,10 +259,11 @@ internal sealed class ValueSlider : Control
 
 // Text stays "CAPTION\nvalue · detail", so refresh code, tests and screen
 // readers keep working; painting only gives each part its own size.
-internal sealed class MetricLabel : Label
+internal sealed class MetricLabel : Label, IThemed
 {
     private readonly Font caption = new("Segoe UI Semibold", 9f), big = new("Segoe UI Semibold", 20f), small = new("Segoe UI", 10f);
-    private readonly Color color;
+    private Color color;
+    void IThemed.Recolor(Func<Color, Color> map) => color = map(color);
     public MetricLabel(Color color) { this.color = color; Dock = DockStyle.Fill; AutoSize = false; SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true); }
     protected override void OnPaint(PaintEventArgs e)
     {

@@ -16,7 +16,7 @@ internal sealed class RgbPreview(Func<PortSettings> read, Func<Telemetry> teleme
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        base.OnPaint(e); e.Graphics.Clear(Color.FromArgb(10, 17, 29));
+        base.OnPaint(e); e.Graphics.Clear(Theme.Glass);
         using var font = new Font("Segoe UI", 9, FontStyle.Regular, GraphicsUnit.Point);
         try
         {

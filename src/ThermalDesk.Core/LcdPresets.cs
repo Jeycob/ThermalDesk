@@ -6,10 +6,18 @@ public sealed record LcdPreset(string Id, string Name, bool Portrait = false)
 }
 
 /// <summary>Editable widget templates, not hardware commands or saved cooling profiles.</summary>
-public static class LcdPresets
+public static partial class LcdPresets
 {
     private static readonly IReadOnlyList<LcdPreset> Panel = Array.AsReadOnly(new[]
     {
+        new LcdPreset("wide-tiles", "Landscape · Tiles"),
+        new LcdPreset("wide-arcs", "Landscape · Arcs"),
+        new LcdPreset("wide-pulse", "Landscape · Pulse"),
+        new LcdPreset("wide-night", "Landscape · Night clock"),
+        new LcdPreset("tall-tiles", "Portrait · Tiles", true),
+        new LcdPreset("tall-arcs", "Portrait · Arcs", true),
+        new LcdPreset("tall-pulse", "Portrait · Pulse", true),
+        new LcdPreset("tall-night", "Portrait · Night clock", true),
         new LcdPreset("wide-overview", "Landscape · Overview"),
         new LcdPreset("wide-rings", "Landscape · Three gauges"),
         new LcdPreset("wide-focus", "Landscape · Large CPU"),
@@ -25,6 +33,10 @@ public static class LcdPresets
     });
     private static readonly IReadOnlyList<LcdPreset> Round = Array.AsReadOnly(new[]
     {
+        new LcdPreset("round-halo", "Round · Halo"),
+        new LcdPreset("round-duo", "Round · Duo"),
+        new LcdPreset("round-pulse", "Round · Pulse"),
+        new LcdPreset("round-analog", "Round · Analog clock"),
         new LcdPreset("round-thermal", "Round · CPU + GPU rings"),
         new LcdPreset("round-system", "Round · System overview"),
         new LcdPreset("round-clock", "Round · Large clock"),
@@ -52,7 +64,7 @@ public static class LcdPresets
         }
         result.Content = DisplayContent.Dashboard;
         result.UseCustomLayout = result.Overlay = true;
-        result.BackgroundColor = "0A111D";
+        result.BackgroundColor = BackgroundOf(id);
         result.Widgets = Build(id);
         WidgetLayout.Validate(result, width, height);
         return result;
@@ -76,6 +88,7 @@ public static class LcdPresets
     };
     private static List<LcdWidget> Build(string id)
     {
+        if (Modern(id) is { } modern) return modern;
         List<LcdWidget> widgets = [];
         if (id.EndsWith("-power", StringComparison.Ordinal))
         {

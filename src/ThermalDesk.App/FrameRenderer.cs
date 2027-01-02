@@ -4,7 +4,7 @@ using ThermalDesk.Core;
 
 namespace ThermalDesk.App;
 
-internal sealed class FrameRenderer : IDisposable
+internal sealed partial class FrameRenderer : IDisposable
 {
     private Image? media;
     private string loadedPath = "";
@@ -141,6 +141,7 @@ internal sealed class FrameRenderer : IDisposable
             {
                 var box = new Rectangle(widget.X, widget.Y, widget.Width, widget.Height);
                 g.SetClip(box);
+                if (IsModern(widget.Kind)) { DrawModern(g, widget, t, box); continue; }
                 if (widget.CornerRadius > 0 && (widget.Background.Length > 0 || widget.Kind == WidgetKind.OnlineImage))
                 { using var shape = Rounded(box, widget.CornerRadius); g.SetClip(shape, CombineMode.Intersect); }
                 if (widget.Background.Length > 0) { using var bg = new SolidBrush(ParseColor(widget.Background)); g.FillRectangle(bg, box); }

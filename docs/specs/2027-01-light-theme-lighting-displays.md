@@ -94,8 +94,8 @@ A profile saved by an older version loads, looks and behaves exactly as before.
   fields for a caption and a second colour. Existing styles do not read them.
 - **Gallery.** New layouts join the existing catalogue under new identifiers. Existing identifiers and their
   content stay. Supplied default layouts use the new styles, and a fresh installation starts with them.
-- **Saved layouts** record name, canvas size, background, page rotation and widgets. They are offered only for a
-  canvas of the same size. Using a gallery layout over an unsaved own layout first keeps it as "Previous layout".
+- **Saved layouts** record name, canvas size, background, page rotation and widgets. They are offered only for
+  the display they were made on. Using a gallery layout over an unsaved own layout first keeps it as "Previous layout".
   The number is limited so that the profile stays under its size limit.
 - **Designer.** A plain inspector for common properties sits beside the full property list. Both edit the same
   working copy and share undo.

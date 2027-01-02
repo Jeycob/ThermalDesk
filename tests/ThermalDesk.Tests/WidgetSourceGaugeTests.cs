@@ -63,11 +63,12 @@ internal static class WidgetSourceGaugeTests
         {
             var widget = new LcdWidget { Kind = kind, Width = 100, Height = 100, Source = WidgetSource.GpuVramUsedPercent, GaugeTextColor = "FFFFFF", GaugeSegments = 20 };
             var display = new DisplaySettings { Widgets = [widget] };
+            if (kind == WidgetKind.AnalogClock) continue; // Shows time only; covered by StudioTests.
             WidgetLayout.Validate(display, 480, 480);
             var copy = display.Copy().Widgets.Single();
             check(copy.Kind == kind && copy.Source == WidgetSource.GpuVramUsedPercent && copy.GaugeSegments == 20 && copy.GaugeTextColor == "FFFFFF", "New gauge kind persists: " + kind);
             check(WidgetLayout.GaugeFraction(widget, t) == .5, "Gauge shared value normalization: " + kind);
-            if (!WidgetLayout.IsGauge(kind) && !WidgetLayout.IsGraph(kind)) continue;
+            if (!WidgetLayout.NeedsNumber(kind)) continue;
             widget.Source = WidgetSource.Clock;
             bool rejected = false; try { WidgetLayout.Validate(display, 480, 480); } catch (ArgumentException) { rejected = true; }
             check(rejected, "Non-numeric source rejected for " + kind);
