@@ -82,7 +82,7 @@ internal static class HardwareChecks
                         Thread.Sleep(1000);
                         if (engine.ControllerFault || engine.Cancelled) throw new IOException("Controller fault or conflict; test stopped without reconnecting.");
                         var t = engine.Latest;
-                        if (second > 8 && (t.CpuTemperature is not (>= 5 and < 85) || t.GpuTemperature is not (>= 5 and < 85) || FanSafety.IsCritical(t, DateTimeOffset.UtcNow)))
+                        if (second > 8 && (t.CpuTemperature is not (>= 5 and < 85) || t.GpuTemperature is not (>= 5 and < 85) || FanSafety.IsOverLimit(t, DateTimeOffset.UtcNow, new())))
                             throw new IOException("Temperatures unavailable/critical; stopping and requesting captured duties, except a real critical-heat override.");
                         if (second % 5 == 0) samples.Add(new { second, t.CpuTemperature, t.GpuTemperature, fans = engine.Fans.Values.OrderBy(x => x.Port).ToArray(), status = engine.Status.ToDictionary() });
                         // Exercise in-place UI-equivalent changes, not session restarts.
@@ -112,7 +112,7 @@ internal static class HardwareChecks
                 Telemetry Guard()
                 {
                     var t = monitor.Read();
-                    if (t.CpuTemperature is not (>= 5 and < 85) || t.GpuTemperature is not (>= 5 and < 85) || FanSafety.IsCritical(t, DateTimeOffset.UtcNow))
+                    if (t.CpuTemperature is not (>= 5 and < 85) || t.GpuTemperature is not (>= 5 and < 85) || FanSafety.IsOverLimit(t, DateTimeOffset.UtcNow, new()))
                         throw new InvalidOperationException("CPU/GPU core must be valid and below 85 C.");
                     return t;
                 }

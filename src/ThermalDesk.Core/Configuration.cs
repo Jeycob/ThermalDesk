@@ -89,6 +89,30 @@ public sealed class PortSettings
     public List<CurvePoint> CustomCurveBackup { get; set; } = [];
     public PortSettings Copy() => JsonSerializer.Deserialize<PortSettings>(JsonSerializer.Serialize(this, Settings.JsonOptions), Settings.JsonOptions)!;
 }
+// How fans react to temperature changes. Shared by every managed port.
+public sealed class CoolingResponse
+{
+    // Fixed on purpose: a single reading this high is never ordinary boosting.
+    public const double ImmediateLimit = 95;
+    public double RiseDelaySeconds { get; set; } = 4;
+    public double RisePercentPerSecond { get; set; } = 3;
+    public double FallPercentPerSecond { get; set; } = 3;
+    public double CpuLimit { get; set; } = 88;
+    public double GpuLimit { get; set; } = 87;
+    public double LimitHoldSeconds { get; set; } = 10;
+    public CoolingResponse Copy() => (CoolingResponse)MemberwiseClone();
+    public void Validate()
+    {
+        static void Range(double value, double minimum, double maximum, string name)
+        { if (!double.IsFinite(value) || value < minimum || value > maximum) throw new ArgumentException($"{name} must be {minimum:0}–{maximum:0}."); }
+        Range(RiseDelaySeconds, 0, 30, "Ignored peak length (seconds)");
+        Range(RisePercentPerSecond, 1, 20, "Speed-up rate (% per second)");
+        Range(FallPercentPerSecond, 1, 20, "Slow-down rate (% per second)");
+        Range(CpuLimit, 75, ImmediateLimit, "CPU heat limit (°C)");
+        Range(GpuLimit, 75, ImmediateLimit, "GPU heat limit (°C)");
+        Range(LimitHoldSeconds, 0, 30, "Heat limit hold (seconds)");
+    }
+}
 public static class FanPresets
 {
     public static FanPreset Identify(PortSettings p) => p.Mode == ControlMode.Fixed && p.FixedDuty == 100 ? FanPreset.Full
@@ -159,6 +183,7 @@ public sealed class Settings
     public bool RgbScheduleEnabled { get; set; }
     public List<RgbScheduleEntry> RgbScheduleEntries { get; set; } = [];
     public string ControllerSerial { get; set; } = "";
+    public CoolingResponse Response { get; set; } = new();
     public DisplaySettings Panel { get; set; } = new();
     public DisplaySettings Aio { get; set; } = new();
     public List<PortSettings> Ports { get; set; } = Enumerable.Range(1, 5).Select(i => new PortSettings { Port = i }).ToList();
@@ -170,9 +195,10 @@ public sealed class Settings
     public void Validate()
     {
         if (SchemaVersion != 1) throw new ArgumentException("Unsupported configuration version.");
-        if (Ports is null || Ports.Any(p => p is null) || Panel is null || Aio is null || RgbColor is null || ControllerSerial is null)
+        if (Ports is null || Ports.Any(p => p is null) || Panel is null || Aio is null || RgbColor is null || ControllerSerial is null || Response is null)
             throw new ArgumentException("Profile contains a null required object or field.");
         if (ControllerSerial.Length > 200 || ControllerSerial.Any(char.IsControl)) throw new ArgumentException("Controller serial must be at most 200 printable characters.");
+        Response.Validate();
         if (PollSeconds is < 1 or > 10) throw new ArgumentException("Polling must be 1–10 seconds.");
         if (ProcessSampleSeconds is < 5 or > 60) throw new ArgumentException("Process sampling must be 5–60 seconds.");
         if (LogSampleSeconds is < 5 or > 60) throw new ArgumentException("Log sampling must be 5–60 seconds.");

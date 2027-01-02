@@ -488,6 +488,7 @@ internal sealed class Engine
     }
     private async Task FanLoop(Settings s, CancellationToken token)
     {
+        bool emergencyNoted = false;
         var policies = s.Ports.ToDictionary(p => p.Port, _ => new FanSafety());
         var monitored = s.Ports.Where(p => s.CoolingEnabled && p.Mode != ControlMode.Preserve).ToArray();
         try
@@ -518,7 +519,7 @@ internal sealed class Engine
                         // a partial/invalid readiness sample or an older pending profile.
                         foreach (var policy in policies.Values) policy.Reset();
                         var sample = Latest; var now = DateTimeOffset.UtcNow;
-                        initialDecisions = monitored.ToDictionary(p => p.Port, p => policies[p.Port].Evaluate(p, sample, now, 0));
+                        initialDecisions = monitored.ToDictionary(p => p.Port, p => policies[p.Port].Evaluate(p, sample, now, 0, s.Response));
                         var notReady = initialDecisions.Values.FirstOrDefault(d => d.Duty is null);
                         if (notReady is null) break;
                         if (startupWait.Elapsed >= initialTemperatureTimeout)
@@ -539,7 +540,7 @@ internal sealed class Engine
                             Guard(token);
                             var activePort = Volatile.Read(ref current).Ports.Single(p => p.Port == port);
                             var decisionSample = Latest; var decisionTime = DateTimeOffset.UtcNow;
-                            var decision = policies[port].Evaluate(activePort, decisionSample, decisionTime, 0);
+                            var decision = policies[port].Evaluate(activePort, decisionSample, decisionTime, 0, Volatile.Read(ref current).Response);
                             if (decision.Duty is null) throw TelemetryFault(decision.Reason, decisionSample, decisionTime);
                             controller.SetDuty(port, decision.Duty.Value);
                             confirmation.Command(decision.Duty.Value, clock.Elapsed.TotalSeconds);
@@ -555,7 +556,7 @@ internal sealed class Engine
                         var activePort = Volatile.Read(ref current).Ports.Single(x => x.Port == p.Port);
                         policies[p.Port].Reset();
                         var initialSample = Latest; var initialTime = DateTimeOffset.UtcNow;
-                        var initial = policies[p.Port].Evaluate(activePort, initialSample, initialTime, 0);
+                        var initial = policies[p.Port].Evaluate(activePort, initialSample, initialTime, 0, Volatile.Read(ref current).Response);
                         if (initial.Duty is null) throw TelemetryFault(initial.Reason, initialSample, initialTime);
                         controller.SetDuty(p.Port, initial.Duty.Value);
                         confirmations[p.Port] = new(initial.Duty.Value, clock.Elapsed.TotalSeconds);
@@ -627,7 +628,7 @@ internal sealed class Engine
                         {
                             Guard(token);
                             var decisionSample = Latest; var decisionTime = DateTimeOffset.UtcNow;
-                            var decision = policies[p.Port].Evaluate(p, decisionSample, decisionTime, controlSeconds);
+                            var decision = policies[p.Port].Evaluate(p, decisionSample, decisionTime, controlSeconds, s.Response);
                             if (decision.Duty is null)
                             {
                                 // The sample may cross the freshness limit between
@@ -654,6 +655,13 @@ internal sealed class Engine
                             string reason = decision.Reason + " · " + confirmation.Description;
                             FanCommands[p.Port] = new(p.Port, decision.Duty.Value, decision.TargetDuty ?? decision.Duty.Value, reason, DateTimeOffset.UtcNow);
                             SetStatus($"Port {p.Port}", $"{decision.Duty}% · {reason}");
+                        }
+                        var heat = Latest;
+                        bool emergency = monitored.Any(p => policies[p.Port].EmergencyActive) || monitored.Length > 0 && FanSafety.IsCritical(heat, DateTimeOffset.UtcNow);
+                        if (emergency != emergencyNoted)
+                        {
+                            emergencyNoted = emergency;
+                            Note(emergency ? $"Emergency cooling started · CPU {heat.CpuTemperature:0.0} °C, hottest CPU sensor {heat.CpuMaximumTemperature:0.0} °C, GPU {heat.GpuTemperature:0.0} °C." : "Emergency cooling ended · fans return to their configured speed.");
                         }
                     }
                     while (!token.IsCancellationRequested)
@@ -750,7 +758,7 @@ internal sealed class Engine
                     if (controller is not null)
                     {
                         var t = Latest;
-                        bool critical = FanSafety.IsCritical(t, DateTimeOffset.UtcNow);
+                        bool critical = FanSafety.IsCritical(t, DateTimeOffset.UtcNow) || policies.Values.Any(policy => policy.IsEmergency(t, DateTimeOffset.UtcNow, Volatile.Read(ref current).Response));
                         SetStatus("Controller cleanup", "PENDING · requesting " + (critical ? "critical-temperature duty" : "captured duties") + " and closing the controller");
                         Exception? prepareFailure = null, closeFailure = null;
                         try { controller.PrepareToClose(critical); }

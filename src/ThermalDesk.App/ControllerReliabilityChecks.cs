@@ -77,13 +77,13 @@ internal static class ControllerReliabilityChecks
         using var baselineRelease = new ManualResetEventSlim();
         int hot = 0;
         var starting = new FakeController { OnBaseline = _ => { baselineEntered.Set(); baselineRelease.Wait(5000); } };
-        var startup = new Engine(_ => starting, () => Sample(Volatile.Read(ref hot) == 0 ? 50 : 90), () => []);
+        var startup = new Engine(_ => starting, () => Sample(Volatile.Read(ref hot) == 0 ? 50 : 96), () => []);
         try
         {
             startup.Start(Profile(), true);
             Check(baselineEntered.Wait(3000), "initial baseline read is explicitly separated from the speed write");
             Volatile.Write(ref hot, 1);
-            Check(Wait(() => startup.Latest.CpuTemperature == 90), "new critical sample arrives during blocked baseline read");
+            Check(Wait(() => startup.Latest.CpuTemperature == 96), "new critical sample arrives during blocked baseline read");
             baselineRelease.Set();
             Check(Wait(() => starting.Writes.Count > 0) && starting.Writes.First().Duty == 100, "first write uses the fresh critical sample after baseline completes");
         }
@@ -98,13 +98,13 @@ internal static class ControllerReliabilityChecks
             if (port == 2) { laterBaselineEntered.Set(); laterBaselineRelease.Wait(5000); }
             if (port == 3) earlierProtected = multiStart.Writes.Last(w => w.Port == 1).Duty == 100;
         };
-        var multiStartup = new Engine(_ => multiStart, () => Sample(Volatile.Read(ref laterHot) == 0 ? 50 : 90), () => []);
+        var multiStartup = new Engine(_ => multiStart, () => Sample(Volatile.Read(ref laterHot) == 0 ? 50 : 96), () => []);
         try
         {
             multiStartup.Start(Profile(3), true);
             Check(laterBaselineEntered.Wait(3000), "second port baseline starts after the first port is controlled");
             Volatile.Write(ref laterHot, 1);
-            Check(Wait(() => multiStartup.Latest.CpuTemperature == 90), "critical sample arrives during a later baseline capture");
+            Check(Wait(() => multiStartup.Latest.CpuTemperature == 96), "critical sample arrives during a later baseline capture");
             laterBaselineRelease.Set();
             Check(Wait(() => multiStart.Writes.Any(w => w.Port == 3)) && earlierProtected, "already controlled ports receive emergency duty before another baseline read");
         }
@@ -142,11 +142,11 @@ internal static class ControllerReliabilityChecks
         int changed = 0, reads = 0;
         var slow = new FakeController { ReadDelayMilliseconds = 650 };
         slow.OnRead = _ => { if (Interlocked.Increment(ref reads) == 1) Volatile.Write(ref changed, 1); };
-        var responsive = new Engine(_ => slow, () => Sample(Volatile.Read(ref changed) == 0 ? 50 : 90), () => []);
+        var responsive = new Engine(_ => slow, () => Sample(Volatile.Read(ref changed) == 0 ? 50 : 96), () => []);
         try
         {
             responsive.Start(Profile(5), true);
-            Check(Wait(() => responsive.Latest.CpuTemperature == 90), "critical sample arrives during a five-port slow feedback sweep");
+            Check(Wait(() => responsive.Latest.CpuTemperature == 96), "critical sample arrives during a five-port slow feedback sweep");
             long observed = Stopwatch.GetTimestamp();
             Check(Wait(() => slow.Writes.Count(w => w.Duty == 100) == 5, 2200), "all five emergency commands preempt the remaining slow feedback reads");
             double responseSeconds = Stopwatch.GetElapsedTime(observed).TotalSeconds;

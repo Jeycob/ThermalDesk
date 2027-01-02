@@ -32,7 +32,7 @@ internal static class UniversalTelemetryTests
             [new("GPU VR VDDC", SensorMetric.Temperature, 110), new("GPU Liquid", SensorMetric.Temperature, 35), new("GPU Hot Spot", SensorMetric.Temperature, 100), new("D3D Dedicated Memory Used", SensorMetric.DataGiB, 4), new("D3D Dedicated Memory Total", SensorMetric.DataGiB, 16)])], now);
         check(amd.GpuTemperature is null && amd.GpuHotSpotTemperature == 100, "VRM/liquid/hotspot cannot masquerade as core temperature");
         check(amd.GpuVramUsedPercent == 25 && amd.GpuMemorySource.Contains("D3D"), "AMD D3D dedicated-memory fallback normalized");
-        check(!FanSafety.IsCritical(amd with { CpuTemperature = 50 }, now), "non-core GPU temperature never triggers core critical threshold");
+        check(!FanSafety.IsOverLimit(amd with { CpuTemperature = 50 }, now, new()), "non-core GPU temperature never triggers core critical threshold");
         check(SystemLoadProjection.CpuLoad(new(100, 200, 100), new(140, 260, 140)) == 60, "OS CPU fallback subtracts idle already included in kernel");
         check(SystemLoadProjection.CpuLoad(new(100, 200, 100), new(100, 200, 100)) is null && SystemLoadProjection.CpuLoad(new(100, 200, 100), new(500, 260, 140)) is null, "zero/reset OS counters stay unavailable");
         check(SystemLoadProjection.PhysicalMemoryLoad(100, 40) == 60 && SystemLoadProjection.PhysicalMemoryLoad(0, 0) is null && SystemLoadProjection.PhysicalMemoryLoad(100, 101) is null, "OS physical memory fallback range checked");
