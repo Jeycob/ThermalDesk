@@ -52,12 +52,11 @@ internal static class WidgetChecks
             // Parts share nothing and may run as separate processes. Without a
             // selection (CI, build.ps1) every check runs.
             string part = Environment.GetEnvironmentVariable("THERMALDESK_CHECK_PART") ?? "";
-            if (part is not ("" or "rgb" or "controller" or "reliability" or "pages" or "presets" or "designer" or "live")) throw new ArgumentException("Unknown check part: " + part);
+            if (part is not ("" or "rgb" or "controller" or "controller-1" or "controller-2" or "controller-3" or "reliability" or "pages" or "studios" or "presets" or "designer" or "live-1" or "live-2" or "live-3" or "live-4")) throw new ArgumentException("Unknown check part: " + part);
             if (part is "" or "rgb") count += RgbControlChecks.Run();
-            if (part is "" or "controller")
-            {
-                count += ControllerReliabilityChecks.Run();
-            }
+            if (part is "" or "controller") count += ControllerReliabilityChecks.Run();
+            if (part.StartsWith("controller-")) count += ControllerReliabilityChecks.Run(part[^1] - '0');
+            if (part is "" or "studios") count += StudioChecks.Run(directory);
             if (part is "" or "reliability")
             {
                 count += PowerLifecycleChecks.Run();
@@ -73,7 +72,7 @@ internal static class WidgetChecks
                 count += EditorRegressionChecks.Run(directory);
                 count += TelemetryPresentationChecks.Run(directory);
             }
-            if (part is "rgb" or "controller" or "reliability" or "pages")
+            if (part is "rgb" or "controller" or "controller-1" or "controller-2" or "controller-3" or "reliability" or "pages" or "studios")
             {
                 File.WriteAllText(Path.Combine(directory, "widget-checks.json"), JsonSerializer.Serialize(new { passed = true, part, checks = count, hardwareAccess = false }, Settings.JsonOptions));
                 return 0;
@@ -185,6 +184,12 @@ internal static class WidgetChecks
             }
             var allFans = new Settings { CoolingEnabled = true, CoolingWiringConfirmed = true, PollSeconds = 10 };
             foreach (var port in allFans.Ports) { port.Role = PortRole.Fan; port.Mode = ControlMode.Fixed; port.FixedDuty = 65; port.MinimumDuty = 30; port.Curve = [new(20, 45), new(100, 45)]; }
+            var rgbSettings = new Settings { RgbEnabled = true, MonitorFanController = true };
+            rgbSettings.Ports[0].Rgb = true; rgbSettings.Ports[0].RgbEffect = RgbEffect.RainbowWave;
+            var cooling = new Settings { CoolingEnabled = true, CoolingWiringConfirmed = true };
+            cooling.Ports[0].Role = PortRole.Fan; cooling.Ports[0].Mode = ControlMode.Curve;
+            if (part is "" or "live-1")
+            {
             Check(Engine.SensorInterval(allFans) == 2, "Active cooling keeps telemetry fresh even when general polling is ten seconds");
             Check(Engine.SensorInterval(new Settings { PollSeconds = 10 }) == 10, "Monitoring-only polling remains operator-configured");
             int uiOpens = 0; var uiController = new TestController();
@@ -194,8 +199,6 @@ internal static class WidgetChecks
             finally { Task.Run(async () => await uiEngine.Stop()).GetAwaiter().GetResult(); }
             Check(uiEngine.Fans.Count == 0 && uiEngine.FanCommands.Count == 0, "Stop clears stale fan feedback and command displays");
             var fake = new TestController();
-            var rgbSettings = new Settings { RgbEnabled = true, MonitorFanController = true };
-            rgbSettings.Ports[0].Rgb = true; rgbSettings.Ports[0].RgbEffect = RgbEffect.RainbowWave;
             var simulation = new Engine(_ => fake, () => t with { Time = DateTimeOffset.UtcNow }, () => []);
             simulation.Start(rgbSettings, true);
             Thread.Sleep(2200); Check(simulation.Fans.Count == 5, "Read-only controller monitoring must expose all five ports.");
@@ -203,10 +206,11 @@ internal static class WidgetChecks
             Check(fake.DutyWrites == 0, "RGB-only session must never send fan duty writes.");
             Check(fake.LightingFrames is >= 3 and <= 14, "RGB cadence must remain bounded near five frames/second.");
             Check(simulation.Fans.Count == 0, "Stopped controller monitoring must not display old RPM as current.");
+            }
+            if (part is "" or "live-2")
+            {
             int opens = 0;
             var control = new TestController();
-            var cooling = new Settings { CoolingEnabled = true, CoolingWiringConfirmed = true };
-            cooling.Ports[0].Role = PortRole.Fan; cooling.Ports[0].Mode = ControlMode.Curve;
             var live = new Engine(_ => { Interlocked.Increment(ref opens); return control; }, () => t with { Time = DateTimeOffset.UtcNow }, () => []);
             live.Start(cooling, true); Thread.Sleep(400);
             var changed = cooling.Copy(); FanPresets.Apply(changed.Ports[0], FanPreset.Full); live.ApplyLiveSettings(changed);
@@ -231,6 +235,9 @@ internal static class WidgetChecks
             bool faultApplyBlocked = false; try { faulty.ApplyLiveSettings(cooling); } catch (InvalidOperationException) { faultApplyBlocked = true; }
             Check(faultApplyBlocked, "Fault requires explicit stop before retry");
             Task.Run(async () => await faulty.Stop()).GetAwaiter().GetResult();
+            }
+            if (part is "" or "live-3")
+            {
             var transport = new TestFanLink();
             using (var controller = new FanController(transport, 65))
             { controller.SetDuty(1, 60); controller.SetDuty(1, 70); controller.PrepareToClose(false); }
@@ -356,8 +363,12 @@ internal static class WidgetChecks
                 Check(reason?.Contains("conflicting") == true && blockedEngine.Running && !blockedEngine.Live, "Conflicting automatic startup falls back to hardware-free Preview");
             }
             finally { Task.Run(async () => await blockedEngine.Stop()).GetAwaiter().GetResult(); }
+            }
+            if (part is "" or "live-4")
+            {
             count += CheckDisplayWorkers(t);
             count += CheckDynamicLiveSettings(t);
+            }
             using var process = Process.GetCurrentProcess();
             using var repeated = new FrameRenderer();
             using (var warmup = repeated.Render(t, restored.Aio, 480, 480)) { }

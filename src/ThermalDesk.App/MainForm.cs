@@ -53,6 +53,8 @@ internal sealed partial class MainForm : Form
     private readonly SegmentedChoice appearance = new("Window appearance", "Dark", "Light", "Same as Windows");
     private readonly NumericUpDown poll = new() { Minimum = 1, Maximum = 10, Width = 70 };
     private readonly DisplayEditor panelEditor, aioEditor;
+    private readonly DisplayStudio displayStudio;
+    private readonly LayoutShelf shelf = new();
     private readonly SensorSelector sensorSelector;
     private readonly FrameRenderer panelRenderer = new(), aioRenderer = new();
     private string? panelPreviewKey, aioPreviewKey;
@@ -157,12 +159,9 @@ internal sealed partial class MainForm : Form
         studio.DetailsRequested += port => OpenPortEditor(port, lighting: false);
         studio.LoadResponse(initial.Response); studio.LoadPorts(initial.Ports);
         var displays = Page(tabs, "Displays");
-        var displayLayout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(12) };
-        displayLayout.ColumnStyles.Add(new(SizeType.Percent, 50)); displayLayout.ColumnStyles.Add(new(SizeType.Percent, 50));
-        displayLayout.RowStyles.Add(new(SizeType.Percent, 100)); displayLayout.RowStyles.Add(new(SizeType.Absolute, 68)); displays.Controls.Add(displayLayout);
-        panelEditor = new("3.9-inch LCD · 264A:233D", settings.Panel, 480, 128, () => engine.Latest with { RenderTime = DateTimeOffset.Now }); aioEditor = new("TOUGHLIQUID AX · 264A:2328", settings.Aio, 480, 480, () => engine.Latest with { RenderTime = DateTimeOffset.Now });
-        displayLayout.Controls.Add(panelEditor, 0, 0); displayLayout.Controls.Add(aioEditor, 1, 0);
-        displayLayout.Controls.Add(new Label { Dock = DockStyle.Fill, ForeColor = Muted, Text = "Edit widgets: pages, gauges, graphs and online JPEG/PNG/MJPEG. Page 0 stays visible; other pages rotate.\nOnline sources fetch only in Live (up to four). Screen mirroring may show private information. No web server or cloud account." }, 0, 1); displayLayout.SetColumnSpan(displayLayout.GetControlFromPosition(0, 1)!, 2);
+        shelf.Load(initial.SavedLayouts);
+        panelEditor = new("3.9-inch LCD · 264A:233D", settings.Panel, 480, 128, () => engine.Latest with { RenderTime = DateTimeOffset.Now }, shelf); aioEditor = new("TOUGHLIQUID AX · 264A:2328", settings.Aio, 480, 480, () => engine.Latest with { RenderTime = DateTimeOffset.Now }, shelf);
+        displays.Controls.Add(displayStudio = new DisplayStudio(panelEditor, aioEditor));
         var sensorsPage = Page(tabs, "Sensors"); sensorsPage.Padding = new Padding(12, 0, 12, 10);
         sensorSelector = new SensorSelector(initial.PreferredGpuId, () => engine.Latest, initial.AllowMonitoringOnly); sensorsPage.Controls.Add(sensorSelector); sensorSelector.SettingsChanged += QueueSettingsApply;
         var preferences = Page(tabs, "Settings");
@@ -242,7 +241,7 @@ internal sealed partial class MainForm : Form
         resources.ForeColor = Muted; side.Controls.Add(resources, 0, 3);
         cooling.Checked = initial.CoolingEnabled; wiring.Checked = initial.CoolingWiringConfirmed; rgb.Checked = initial.RgbEnabled; monitorFans.Checked = initial.MonitorFanController; color.Text = initial.RgbColor; serial.Text = initial.ControllerSerial;
         TrackSettingsChanges(cooling); TrackSettingsChanges(wiring); TrackSettingsChanges(rgb); TrackSettingsChanges(monitorFans);
-        TrackSettingsChanges(color); TrackSettingsChanges(serial); TrackSettingsChanges(poll); TrackSettingsChanges(panelEditor); TrackSettingsChanges(aioEditor);
+        TrackSettingsChanges(color); TrackSettingsChanges(serial); TrackSettingsChanges(poll);
         // Feedback columns must never trigger saving/reapplying settings every poll.
         ports.CellValueChanged += (_, e) =>
         {
@@ -456,7 +455,7 @@ internal sealed partial class MainForm : Form
         var s = new Settings { PollSeconds = (int)poll.Value, PreferredGpuId = sensorSelector.Read(), CoolingEnabled = cooling.Checked, CoolingWiringConfirmed = wiring.Checked, RgbEnabled = rgb.Checked, MonitorFanController = monitorFans.Checked, StartLiveAtSignIn = settings.StartLiveAtSignIn, ResumeLastProfileOnLaunch = resumeLastProfile.Checked, ShowTechnicalDetails = technicalDetails.Checked, MinimizeAfterStartup = minimizeAfterStartup.Checked, MinimizeWhenClosed = minimizeWhenClosed.Checked, RgbColor = color.Text.Trim().TrimStart('#'), ControllerSerial = serial.Text.Trim(), Panel = panelEditor.Read(), Aio = aioEditor.Read() };
         s.ProcessMonitorEnabled = processMonitoring.Checked; s.ProcessSampleSeconds = (int)processInterval.Value; s.LogSampleSeconds = (int)logInterval.Value;
         s.AllowMonitoringOnly = sensorSelector.AllowMonitoringOnly; s.Response = studio.ReadResponse();
-        s.LastSessionWasLive = settings.LastSessionWasLive; s.Appearance = (AppAppearance)appearance.SelectedIndex;
+        s.LastSessionWasLive = settings.LastSessionWasLive; s.Appearance = (AppAppearance)appearance.SelectedIndex; s.SavedLayouts = shelf.Items.ToList();
         s.ResumeLastProfileOnLaunch = resumeLastProfile.Checked ? true : settings.ResumeLastProfileOnLaunch.HasValue ? false : null;
         s.RgbScheduleEnabled = settings.RgbScheduleEnabled;
         s.RgbScheduleEntries = settings.RgbScheduleEntries.Select(e => new RgbScheduleEntry { Time = e.Time, Days = e.Days, BrightnessPercent = e.BrightnessPercent, Color = e.Color }).ToList();
@@ -754,7 +753,7 @@ internal sealed partial class MainForm : Form
             color.Text = next.RgbColor; serial.Text = next.ControllerSerial; poll.Value = next.PollSeconds; appearance.Select((int)next.Appearance); Theme.Apply(next.Appearance);
             sensorSelector.LoadSelection(next.PreferredGpuId, next.AllowMonitoringOnly);
             powerExtra.Value = (decimal)next.PowerEstimateExtraWatts; powerEfficiency.Value = (decimal)next.PowerEstimateEfficiencyPercent; powerGpu.Checked = next.PowerEstimateIncludesGpu;
-            panelEditor.LoadProfile(next.Panel); aioEditor.LoadProfile(next.Aio);
+            shelf.Load(next.SavedLayouts); panelEditor.LoadProfile(next.Panel); aioEditor.LoadProfile(next.Aio);
             portDesign.Clear();
             foreach (var port in next.Ports)
             {

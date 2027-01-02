@@ -27,11 +27,11 @@ internal sealed class WidgetDesignerForm : Form
     private bool rebinding;
     public DisplaySettings Result => working.Copy();
 
-    public WidgetDesignerForm(string title, DisplaySettings settings, int width, int height, Func<Telemetry> getTelemetry)
+    public WidgetDesignerForm(string title, DisplaySettings settings, int width, int height, Func<Telemetry> getTelemetry, string? selectId = null)
     {
         working = settings.Copy(); physicalWidth = width; physicalHeight = height; telemetry = getTelemetry;
         (canvasWidth, canvasHeight) = WidgetLayout.Canvas(working, width, height);
-        if (!working.UseCustomLayout && working.Widgets.Count == 0) working.Widgets = WidgetLayout.Defaults(canvasWidth, canvasHeight);
+        if (!working.UseCustomLayout && working.Widgets.Count == 0) working.Widgets = LcdPresets.Recommended(canvasWidth, canvasHeight);
         working.UseCustomLayout = true; valid = working.Copy();
         activePage = working.RotateWidgetGroups ? working.Widgets.Where(w => w.Group > 0).Select(w => w.Group).DefaultIfEmpty(0).Min() : -1;
         history = new(working, width, height, working.Widgets.FirstOrDefault()?.Id);
@@ -106,7 +106,7 @@ internal sealed class WidgetDesignerForm : Form
         canvas.GeometryChanged += () => { Commit(); properties.Refresh(); };
         timer.Tick += (_, _) => { if (Visible) canvas.RefreshFrame(); };
         Shown += (_, _) => timer.Start();
-        Rebind(working.Widgets.FirstOrDefault()?.Id); Commit();
+        Rebind(working.Widgets.FirstOrDefault(w => w.Id == selectId)?.Id ?? working.Widgets.FirstOrDefault()?.Id); Commit();
     }
     private LcdWidget? Selected => list.SelectedItem as LcdWidget;
     private static Button MakeButton(string title, Action action)

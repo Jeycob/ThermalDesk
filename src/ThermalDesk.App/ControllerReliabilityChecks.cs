@@ -7,7 +7,8 @@ namespace ThermalDesk.App;
 // Injected telemetry/controllers only. No USB, driver, process or profile access.
 internal static class ControllerReliabilityChecks
 {
-    internal static int Run()
+    // 0 runs everything; 1–3 run one independent share each, in separate processes.
+    internal static int Run(int share = 0)
     {
         int count = 0;
         void Check(bool value, string name) { count++; if (!value) throw new InvalidOperationException("Controller reliability: " + name); }
@@ -21,6 +22,8 @@ internal static class ControllerReliabilityChecks
         static Telemetry Sample(double cpu = 50) => new(DateTimeOffset.UtcNow, cpu, 40, 0, 0, 30);
         static void Stop(Engine e) => e.Stop().GetAwaiter().GetResult();
 
+        if (share is 0 or 1)
+        {
         var tracker = new Engine.DutyConfirmation(70, 0);
         Check(!tracker.Observe(1, 40, 70, 1), "delayed readback gets a finite grace period");
         Check(tracker.Observe(1, 40, 70, 1.5) && tracker.Retries == 1, "first mismatch retries after grace");
@@ -47,6 +50,9 @@ internal static class ControllerReliabilityChecks
         }
         finally { Stop(missingAck); }
 
+        }
+        if (share is 0 or 2)
+        {
         var delayed = new FakeController { IgnoreCommands = 1 };
         var converging = new Engine(_ => delayed, () => Sample(96), () => []);
         try
@@ -89,6 +95,9 @@ internal static class ControllerReliabilityChecks
         }
         finally { baselineRelease.Set(); Stop(startup); }
 
+        }
+        if (share is 0 or 3)
+        {
         using var laterBaselineEntered = new ManualResetEventSlim();
         using var laterBaselineRelease = new ManualResetEventSlim();
         int laterHot = 0; bool earlierProtected = false;
@@ -154,6 +163,7 @@ internal static class ControllerReliabilityChecks
             Check(slow.MaximumConcurrency == 1, "read, speed and lighting transactions keep a single serial owner");
         }
         finally { Stop(responsive); }
+        }
         return count;
     }
 

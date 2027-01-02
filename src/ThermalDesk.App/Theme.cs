@@ -183,6 +183,7 @@ internal sealed class SegmentedChoice : Control
         Font = new Font("Segoe UI", 10); Width = options.Sum(o => TextRenderer.MeasureText(o, Font).Width + 26);
     }
     internal int SelectedIndex => selected;
+    internal void PickForTest(int index) { Select(index); Picked?.Invoke(index); }
     internal void Select(int index) { if (index == selected) return; selected = index; AccessibleDescription = index >= 0 ? options[index] : "None"; Invalidate(); }
     internal void Pick(int index) { if (!Enabled || index < 0 || index >= options.Length || index == selected) return; Select(index); Picked?.Invoke(index); }
     private RectangleF[] Segments()
