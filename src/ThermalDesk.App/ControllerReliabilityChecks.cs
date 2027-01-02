@@ -37,7 +37,7 @@ internal static class ControllerReliabilityChecks
         Check(rejected, "continuously changing unconfirmed targets eventually latch a fault");
 
         var ignored = new FakeController { IgnoreCommands = int.MaxValue };
-        var missingAck = new Engine(_ => ignored, () => Sample(90), () => []);
+        var missingAck = new Engine(_ => ignored, () => Sample(96), () => []);
         try
         {
             missingAck.Start(Profile(), true);
@@ -48,7 +48,7 @@ internal static class ControllerReliabilityChecks
         finally { Stop(missingAck); }
 
         var delayed = new FakeController { IgnoreCommands = 1 };
-        var converging = new Engine(_ => delayed, () => Sample(90), () => []);
+        var converging = new Engine(_ => delayed, () => Sample(96), () => []);
         try
         {
             converging.Start(Profile(), true);

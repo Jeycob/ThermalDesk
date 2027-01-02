@@ -32,7 +32,7 @@ internal sealed class RgbColorEditor : UserControl
     public RgbColorEditor(string value, string globalColor)
     {
         fallback = Normalize(globalColor); DoubleBuffered = true; Height = 155; MinimumSize = new(190, 155);
-        choose.BackColor = Color.FromArgb(30, 48, 64); choose.ForeColor = Color.White; hex.BackColor = Color.FromArgb(22, 34, 48); hex.ForeColor = Color.White;
+        choose.BackColor = Theme.Raised; choose.ForeColor = Color.White; hex.BackColor = Theme.Card; hex.ForeColor = Color.White;
         tips.SetToolTip(useGlobal, "Follow the main window's global RGB color. Click a preset or Choose color to use a separate color on this port.");
         tips.SetToolTip(choose, "Open the standard color picker. Choosing a color automatically disables Use global color.");
         tips.SetToolTip(hex, "Optional exact RGB value: six hexadecimal digits, for example FF9700 (orange). You can use the picker instead.");
@@ -108,10 +108,10 @@ internal sealed class RgbPaletteEditor : UserControl
 {
     private readonly List<string> colors = [];
     private readonly FlowLayoutPanel chips = new() { Dock = DockStyle.Fill, WrapContents = true, Margin = new(0) };
-    private readonly Button add = new() { Text = "Add", Width = 45, AccessibleName = "Add palette color", FlatStyle = FlatStyle.Flat };
-    private readonly Button remove = new() { Text = "Remove", Width = 65, AccessibleName = "Remove selected palette color", FlatStyle = FlatStyle.Flat };
-    private readonly Button left = new() { Text = "←", Width = 26, AccessibleName = "Move selected color left", FlatStyle = FlatStyle.Flat };
-    private readonly Button right = new() { Text = "→", Width = 26, AccessibleName = "Move selected color right", FlatStyle = FlatStyle.Flat };
+    private readonly Button add = new ThemedButton("Add") { Padding = new(1), AccessibleName = "Add palette color" };
+    private readonly Button remove = new ThemedButton("Remove") { Padding = new(1), AccessibleName = "Remove selected palette color" };
+    private readonly Button left = new ThemedButton("←") { Padding = new(1), AccessibleName = "Move selected color left" };
+    private readonly Button right = new ThemedButton("→") { Padding = new(1), AccessibleName = "Move selected color right" };
     private int selected = -1;
     private readonly ToolTip tips = new() { AutoPopDelay = 15000, InitialDelay = 350, ShowAlways = true };
     public event Action? ValueChanged;
@@ -120,10 +120,9 @@ internal sealed class RgbPaletteEditor : UserControl
     {
         DoubleBuffered = true; Height = 193; MinimumSize = new(190, 193);
         var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new(0) };
-        rows.RowStyles.Add(new(SizeType.Absolute, 24)); rows.RowStyles.Add(new(SizeType.Percent, 100)); rows.RowStyles.Add(new(SizeType.Absolute, 34));
-        rows.Controls.Add(new Label { Text = "Click a color to edit", ForeColor = Color.Silver, Dock = DockStyle.Fill }, 0, 0); rows.Controls.Add(chips, 0, 1);
+        rows.RowStyles.Add(new(SizeType.Absolute, 24)); rows.RowStyles.Add(new(SizeType.Percent, 100)); rows.RowStyles.Add(new(SizeType.Absolute, 42));
+        rows.Controls.Add(new HintLabel { Text = "Click a color to edit", Dock = DockStyle.Fill }, 0, 0); rows.Controls.Add(chips, 0, 1);
         var tools = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new(0) }; tools.Controls.AddRange([add, remove, left, right]); rows.Controls.Add(tools, 0, 2); Controls.Add(rows);
-        foreach (var button in new[] { add, remove, left, right }) { button.BackColor = Color.FromArgb(30, 48, 64); button.ForeColor = Color.White; }
         tips.SetToolTip(add, "Add a color to the wave. A palette has two to eight colors."); tips.SetToolTip(remove, "Remove the highlighted color. At least two colors must remain.");
         tips.SetToolTip(left, "Move the highlighted color one position earlier."); tips.SetToolTip(right, "Move the highlighted color one position later.");
         add.Click += (_, _) =>
@@ -167,7 +166,7 @@ internal sealed class RgbPaletteEditor : UserControl
             for (int i = 0; i < colors.Count; i++)
             {
                 int index = i; var value = FrameRenderer.ParseColor(colors[i]);
-                var button = new Button { Text = $"{i + 1}  #{colors[i]}", BackColor = value, ForeColor = value.GetBrightness() < .52 ? Color.White : Color.Black, Width = 100, Height = 29, FlatStyle = FlatStyle.Flat, Margin = new(2), UseVisualStyleBackColor = false };
+                var button = new ColorChip { Text = $"{i + 1}  #{colors[i]}", BackColor = value, ForeColor = value.GetBrightness() < .52 ? Color.White : Color.Black, Width = 100, Height = 29, FlatStyle = FlatStyle.Flat, Margin = new(2), UseVisualStyleBackColor = false };
                 button.FlatAppearance.BorderSize = i == selected ? 2 : 1; button.FlatAppearance.BorderColor = i == selected ? Color.White : Color.FromArgb(70, 90, 105);
                 tips.SetToolTip(button, "Click to select and edit this color; Cancel keeps its color and leaves it selected for the arrow / Remove buttons.");
                 button.Click += (_, _) =>

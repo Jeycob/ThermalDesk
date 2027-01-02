@@ -8,13 +8,13 @@ internal sealed class RgbScheduleForm : Form
     private readonly CheckBox enabled = new() { Text = "Enable RGB schedule", AutoSize = true };
     private readonly DataGridView grid = new() { Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = true,
         AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-        MultiSelect = false, RowHeadersVisible = false, BackgroundColor = Color.FromArgb(22, 34, 48), BorderStyle = BorderStyle.None };
+        MultiSelect = false, RowHeadersVisible = false, BackgroundColor = Theme.Card, BorderStyle = BorderStyle.None };
     public Settings Result { get; private set; }
     public RgbScheduleForm(Settings settings)
     {
         working = settings.Copy(); Result = settings.Copy();
         Text = "RGB schedule · lighting only"; ClientSize = new(780, 470); MinimumSize = new(650, 400);
-        Font = new("Segoe UI", 10); BackColor = Color.FromArgb(16, 25, 38); ForeColor = Color.White; StartPosition = FormStartPosition.CenterParent;
+        Font = new("Segoe UI", 10); BackColor = Theme.Window; ForeColor = Color.White; StartPosition = FormStartPosition.CenterParent;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1, Padding = new(18) };
         layout.RowStyles.Add(new(SizeType.Absolute, 38)); layout.RowStyles.Add(new(SizeType.Absolute, 70));
         layout.RowStyles.Add(new(SizeType.Percent, 100)); layout.RowStyles.Add(new(SizeType.Absolute, 48)); Controls.Add(layout);
@@ -25,16 +25,16 @@ internal sealed class RgbScheduleForm : Form
         grid.Columns.Add(new DataGridViewComboBoxColumn { Name = "Days", HeaderText = "Days", DataSource = Enum.GetValues<ScheduleDays>() });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Brightness", HeaderText = "Brightness %", FillWeight = 80 });
         grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Color", HeaderText = "Static color · optional" });
-        grid.DefaultCellStyle.BackColor = Color.FromArgb(22, 34, 48); grid.DefaultCellStyle.ForeColor = Color.White;
+        grid.DefaultCellStyle.BackColor = Theme.Card; grid.DefaultCellStyle.ForeColor = Color.White;
         grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(35, 83, 101); grid.DefaultCellStyle.SelectionForeColor = Color.White;
-        grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(30, 48, 64); grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.Raised; grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
         grid.EnableHeadersVisualStyles = false; grid.GridColor = Color.FromArgb(44, 64, 80); grid.RowTemplate.Height = 32;
         foreach (var entry in settings.RgbScheduleEntries) grid.Rows.Add(entry.Time, entry.Days, entry.BrightnessPercent, entry.Color);
         layout.Controls.Add(grid, 0, 2);
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
         void Button(string text, Action action)
         {
-            var button = new Button { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 48, 64), ForeColor = Color.White, Padding = new(3) };
+            var button = new Button { Text = text, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Raised, ForeColor = Color.White, Padding = new(3) };
             button.Click += (_, _) => { try { action(); } catch (ArgumentException error) { MessageBox.Show(this, error.Message, Text); } }; buttons.Controls.Add(button);
         }
         Button("+ Entry", () => { if (grid.Rows.Count < 24) grid.Rows.Add("08:00", ScheduleDays.EveryDay, 100, ""); });

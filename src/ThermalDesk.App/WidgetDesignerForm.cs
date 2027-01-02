@@ -35,7 +35,7 @@ internal sealed class WidgetDesignerForm : Form
         working.UseCustomLayout = true; valid = working.Copy();
         activePage = working.RotateWidgetGroups ? working.Widgets.Where(w => w.Group > 0).Select(w => w.Group).DefaultIfEmpty(0).Min() : -1;
         history = new(working, width, height, working.Widgets.FirstOrDefault()?.Id);
-        Text = title + " · Widget designer"; Font = new Font("Segoe UI", 10); BackColor = Color.FromArgb(16, 25, 38); ForeColor = Color.White;
+        Text = title + " · Widget designer"; Font = new Font("Segoe UI", 10); BackColor = Theme.Window; ForeColor = Color.White;
         ClientSize = new Size(1120, 740); MinimumSize = new Size(1000, 680); StartPosition = FormStartPosition.CenterParent;
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(12) };
         root.RowStyles.Add(new(SizeType.Absolute, 42)); root.RowStyles.Add(new(SizeType.Absolute, 78)); root.RowStyles.Add(new(SizeType.Absolute, 38)); root.RowStyles.Add(new(SizeType.Percent, 100)); root.RowStyles.Add(new(SizeType.Absolute, 52)); Controls.Add(root);
@@ -69,16 +69,16 @@ internal sealed class WidgetDesignerForm : Form
         root.Controls.Add(pages, 0, 2);
         var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
         columns.ColumnStyles.Add(new(SizeType.Absolute, 170)); columns.ColumnStyles.Add(new(SizeType.Percent, 100)); columns.ColumnStyles.Add(new(SizeType.Absolute, 315)); root.Controls.Add(columns, 0, 3);
-        list.BackColor = Color.FromArgb(22, 34, 48); list.ForeColor = Color.White; list.BorderStyle = BorderStyle.None;
+        list.BackColor = Theme.Card; list.ForeColor = Color.White; list.BorderStyle = BorderStyle.None;
         list.FormattingEnabled = true; list.Format += (_, e) => { if (e.ListItem is LcdWidget w) e.Value = $"{(w.Group == 0 ? "Always" : "Page " + w.Group)} · {w.Name}"; };
         columns.Controls.Add(list, 0, 0);
         canvas = new DesignerCanvas(() => working, () => Selected, telemetry, canvasWidth, canvasHeight, width == height, () => activePage);
         columns.Controls.Add(canvas, 1, 0); columns.Controls.Add(properties, 2, 0);
-        properties.BackColor = properties.ViewBackColor = Color.FromArgb(22, 34, 48);
+        properties.BackColor = properties.ViewBackColor = Theme.Card;
         properties.ForeColor = properties.ViewForeColor = Color.White;
         properties.LineColor = Color.FromArgb(34, 50, 65);
-        properties.CategorySplitterColor = Color.FromArgb(16, 25, 38);
-        properties.CategoryForeColor = Color.FromArgb(38, 218, 179);
+        properties.CategorySplitterColor = Theme.Window;
+        properties.CategoryForeColor = Theme.Accent;
         properties.SelectedItemWithFocusBackColor = Color.FromArgb(32, 89, 111);
         properties.SelectedItemWithFocusForeColor = Color.White;
         properties.DisabledItemForeColor = Color.FromArgb(165, 180, 195);
@@ -111,7 +111,7 @@ internal sealed class WidgetDesignerForm : Form
     private LcdWidget? Selected => list.SelectedItem as LcdWidget;
     private static Button MakeButton(string title, Action action)
     {
-        var button = new Button { Text = title, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 48, 64), ForeColor = Color.White, Margin = new Padding(3), Padding = new Padding(4) };
+        var button = new Button { Text = title, AutoSize = true, FlatStyle = FlatStyle.Flat, BackColor = Theme.Raised, ForeColor = Color.White, Margin = new Padding(3), Padding = new Padding(4) };
         button.Click += (_, _) => { try { action(); } catch (Exception e) { MessageBox.Show(e.Message, "Widget designer", MessageBoxButtons.OK, MessageBoxIcon.Warning); } }; return button;
     }
     private void Rebind(string? id)
@@ -143,7 +143,7 @@ internal sealed class WidgetDesignerForm : Form
     private bool Commit()
     {
         string? selectedId = Selected?.Id;
-        try { WidgetLayout.Validate(working, physicalWidth, physicalHeight); history.Record(working, selectedId); valid = working.Copy(); status.ForeColor = Color.FromArgb(38, 218, 179); status.Text = $"{working.Widgets.Count}/40 widgets · Preview until Apply layout · then saved/applied automatically."; Rebind(selectedId); UpdateHistoryButtons(); return true; }
+        try { WidgetLayout.Validate(working, physicalWidth, physicalHeight); history.Record(working, selectedId); valid = working.Copy(); status.ForeColor = Theme.Accent; status.Text = $"{working.Widgets.Count}/40 widgets · Preview until Apply layout · then saved/applied automatically."; Rebind(selectedId); UpdateHistoryButtons(); return true; }
         catch (ArgumentException e) { working = valid.Copy(); Rebind(selectedId); status.ForeColor = Color.Orange; status.Text = e.Message; return false; }
     }
     private void UpdateHistoryButtons() { undo.Enabled = history.CanUndo; redo.Enabled = history.CanRedo; }
@@ -152,7 +152,7 @@ internal sealed class WidgetDesignerForm : Form
         var state = forward ? history.Redo() : history.Undo();
         if (state is null) return;
         working = state.Layout; valid = working.Copy(); Rebind(state.SelectedId); UpdateHistoryButtons();
-        status.ForeColor = Color.FromArgb(38, 218, 179);
+        status.ForeColor = Theme.Accent;
         status.Text = (forward ? "Redone" : "Undone") + " · Preview only until Apply layout · Ctrl+Z / Ctrl+Y";
     }
     protected override bool ProcessCmdKey(ref Message message, Keys keys)
@@ -344,7 +344,7 @@ internal sealed class DesignerCanvas : Control
         base.OnPaint(e); e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic; var a = Area;
         if (frame is not null) e.Graphics.DrawImage(frame, a);
         using var guide = new Pen(Color.FromArgb(110, 140, 159)) { DashStyle = DashStyle.Dash }; e.Graphics.DrawRectangle(guide, a.X, a.Y, a.Width, a.Height); if (round) e.Graphics.DrawEllipse(guide, a);
-        if (selection() is { } item && IsVisibleOnPage(item, activePage())) { var box = View(item); using var pen = new Pen(Color.FromArgb(38, 218, 179), 2); e.Graphics.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height); e.Graphics.FillRectangle(Brushes.White, box.Right - 7, box.Bottom - 7, 10, 10); }
+        if (selection() is { } item && IsVisibleOnPage(item, activePage())) { var box = View(item); using var pen = new Pen(Theme.Accent, 2); e.Graphics.DrawRectangle(pen, box.X, box.Y, box.Width, box.Height); e.Graphics.FillRectangle(Brushes.White, box.Right - 7, box.Bottom - 7, 10, 10); }
     }
     protected override void OnMouseDown(MouseEventArgs e)
     {

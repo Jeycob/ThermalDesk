@@ -721,3 +721,10 @@ acceptance tests have passed. Do not delete TT RGB Plus yet.
 - Added 43 deterministic replay assertions for short/separate peaks, sustained heat, downward recovery, target visibility, minimum duty, pumps and CPU/core/GPU critical overrides.
 - Core runner: 1710 assertions passed. Stale-data and 85 C critical thresholds unchanged.
 - Full application mock/widget run: 1002 checks and 200 renders passed.
+
+0.4.0 heat peaks and cooling page (2027-01-02):
+- Reproduced on 0.3.29 with the reported profile (CPU source, curve maximum 70%): one 86 C hottest-core sample commanded 45% -> 100% and took 19 s to return.
+- Emergency cooling now needs sustained heat (default CPU 88 C / GPU 87 C for 10 s) and ramps. 95 C, pumps and heat with a missing required sensor stay immediate.
+- New replays cover repeated 3 s peaks for CPU, hottest core and GPU, sustained heat, sensor noise, recovery, fixed speed, pumps, missing sensors and profile limits.
+- Core runner: 1754 assertions passed. Offline UI/controller suite: 1181 checks and 200 renders passed. Sampler regression passed. No physical USB writes in these checks.
+- The offline suite can run as independent parts with THERMALDESK_CHECK_PART=controller|pages|designer; without it every check runs.

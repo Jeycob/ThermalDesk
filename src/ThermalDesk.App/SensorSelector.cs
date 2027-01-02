@@ -2,12 +2,12 @@ using ThermalDesk.Core;
 
 namespace ThermalDesk.App;
 
-internal sealed class SensorSelector : GroupBox
+internal sealed class SensorSelector : CardBox
 {
     private sealed record Choice(string Id, string Label) { public override string ToString() => Label; }
     private readonly ComboBox gpu = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Top };
     private readonly TextBox details = new() { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, BorderStyle = BorderStyle.None };
-    private readonly CheckBox monitoringOnly = new() { Text = "Allow monitoring-only Live sessions (no USB device required)", AutoSize = true };
+    private readonly CheckBox monitoringOnly = new ToggleSwitch { Text = "Allow monitoring-only Live sessions (no USB device required)", AutoSize = true };
     public bool AllowMonitoringOnly => monitoringOnly.Checked;
     private readonly Func<Telemetry> telemetry;
     private bool syncing;

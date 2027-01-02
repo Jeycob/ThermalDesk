@@ -10,7 +10,7 @@ namespace ThermalDesk.App;
 
 internal sealed partial class MainForm : Form
 {
-    private static readonly Color Background = Color.FromArgb(10, 17, 29), Surface = Color.FromArgb(22, 34, 48), Accent = Color.FromArgb(38, 218, 179), Muted = Color.FromArgb(151, 172, 191);
+    private static readonly Color Background = Theme.Window, Surface = Theme.Raised, Accent = Theme.Accent, Muted = Theme.Muted;
     private readonly Engine engine;
     private readonly string configPath;
     private string startupWarning;
@@ -24,26 +24,30 @@ internal sealed partial class MainForm : Form
     private readonly Icon appIcon = AppIcon.Create();
     private readonly NotifyIcon tray = new() { Text = "ThermalDesk" };
     private readonly ToolTip hints = new() { AutoPopDelay = 20000, InitialDelay = 450, ReshowDelay = 100, ShowAlways = true };
-    private readonly Label session = new(), resources = new(), cpu = new(), gpu = new(), memory = new();
+    private readonly Label session = new(), resources = new(), sideTemperatures = new();
+    private readonly MetricLabel cpu = new(Theme.Cpu), gpu = new(Theme.Gpu), memory = new(Theme.Warning), fanSummary = new(Theme.Accent);
+    private readonly CoolingStudio studio;
+    private readonly List<(int Port, Label State)> lightingRows = new();
+    private readonly ThemedButton[] navigation;
     private readonly Label profileStatus = new() { AutoSize = true, ForeColor = Muted };
-    private readonly LinkLabel attention = new() { AutoSize = true, LinkColor = Color.FromArgb(255, 194, 100), ActiveLinkColor = Color.White, VisitedLinkColor = Color.FromArgb(255, 194, 100) };
-    private readonly CheckBox advancedPorts = new() { Text = "Advanced port columns", AutoSize = true, AccessibleName = "Show advanced port configuration columns" };
+    private readonly LinkLabel attention = new() { AutoSize = true, LinkColor = Theme.Warning, ActiveLinkColor = Color.White, VisitedLinkColor = Theme.Warning };
+    private readonly CheckBox advancedPorts = new ToggleSwitch { Text = "Table view", AutoSize = true, AccessibleName = "Show advanced port configuration columns" };
     private readonly TextBox deviceStatus = new(), log = new(), color = new(), serial = new();
     private readonly PictureBox panelPreview = new(), aioPreview = new();
     private readonly DataGridView ports = new BufferedDataGridView();
     private readonly Dictionary<int, PortSettings> portDesign = new();
-    private readonly CheckBox monitorFans = new() { Text = "Monitor controller RPM (no speed writes)", AutoSize = true };
-    private readonly CheckBox minimizeAfterStartup = new() { Text = "Minimize after startup", AutoSize = true }, minimizeWhenClosed = new() { Text = "Minimize to tray when closed", AutoSize = true };
-    private readonly CheckBox resumeLastProfile = new() { Text = "Resume my saved profile when ThermalDesk opens", AutoSize = true };
-    private readonly CheckBox technicalDetails = new() { Text = "Show technical resource counters", AutoSize = true };
-    private readonly CheckBox processMonitoring = new() { Text = "Enable CPU/GPU process activity monitoring (Live only)", AutoSize = true };
+    private readonly CheckBox monitorFans = new ToggleSwitch { Text = "RPM only", AutoSize = true };
+    private readonly CheckBox minimizeAfterStartup = new ToggleSwitch { Text = "Minimize after startup", AutoSize = true }, minimizeWhenClosed = new ToggleSwitch { Text = "Minimize to tray when closed", AutoSize = true };
+    private readonly CheckBox resumeLastProfile = new ToggleSwitch { Text = "Resume my saved profile when ThermalDesk opens", AutoSize = true };
+    private readonly CheckBox technicalDetails = new ToggleSwitch { Text = "Show technical resource counters", AutoSize = true };
+    private readonly CheckBox processMonitoring = new ToggleSwitch { Text = "Enable CPU/GPU process activity monitoring (Live only)", AutoSize = true };
     private readonly NumericUpDown processInterval = new() { Minimum = 5, Maximum = 60, Width = 80 };
     private readonly NumericUpDown logInterval = new() { Minimum = 5, Maximum = 60, Width = 80 };
     private readonly NumericUpDown powerExtra = new() { Minimum = 0, Maximum = 500, DecimalPlaces = 1, Width = 80 }, powerEfficiency = new() { Minimum = 50, Maximum = 100, DecimalPlaces = 1, Width = 80 };
-    private readonly CheckBox powerGpu = new() { Text = "Include selected GPU in total estimate (known integrated GPUs are excluded)", AutoSize = true };
+    private readonly CheckBox powerGpu = new ToggleSwitch { Text = "Include selected GPU in total estimate (known integrated GPUs are excluded)", AutoSize = true };
     private readonly TextBox processActivityLog = new();
     private readonly Label processActivityStatus = new() { Dock = DockStyle.Top, Height = 110 };
-    private readonly CheckBox cooling = new() { Text = "Enable USB fan/pump control" }, wiring = new() { Text = "I verified every managed port and independent hardware protection" }, rgb = new() { Text = "Enable RGB on selected ports" };
+    private readonly CheckBox cooling = new ToggleSwitch { Text = "Control fans" }, wiring = new ToggleSwitch { Text = "Wiring verified" }, rgb = new ToggleSwitch { Text = "Control lighting" };
     private readonly NumericUpDown poll = new() { Minimum = 1, Maximum = 10, Width = 70 };
     private readonly DisplayEditor panelEditor, aioEditor;
     private readonly SensorSelector sensorSelector;
@@ -79,69 +83,76 @@ internal sealed partial class MainForm : Form
         DoubleBuffered = true; Icon = appIcon; tray.Icon = appIcon;
         foreach (var port in initial.Ports) portDesign[port.Port] = port.Copy();
         Text = "ThermalDesk · local hardware control"; BackColor = Background; ForeColor = Color.White;
-        Font = new Font("Segoe UI", 10); ClientSize = new Size(1180, 820); MinimumSize = new Size(1000, 720);
+        Font = new Font("Segoe UI", 10); ClientSize = new Size(1180, 820); MinimumSize = new Size(1120, 760);
         StartPosition = FormStartPosition.CenterScreen;
-        var shell = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22), RowCount = 5, ColumnCount = 1 };
-        shell.RowStyles.Add(new(SizeType.Absolute, 58)); shell.RowStyles.Add(new(SizeType.AutoSize));
-        shell.RowStyles.Add(new(SizeType.AutoSize)); shell.RowStyles.Add(new(SizeType.Percent, 100)); shell.RowStyles.Add(new(SizeType.Absolute, 30));
-        Controls.Add(shell);
-        shell.Controls.Add(new Label { Text = "THERMALDESK  /  Temperatures, cooling and displays", ForeColor = Accent, Font = new Font(Font.FontFamily, 18, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 10, 0, 0) }, 0, 0);
-        var tools = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        previewButton = Button("Preview", async () => await Switch(false)); tools.Controls.Add(previewButton);
+        var shell = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 2, Margin = new Padding(0) };
+        shell.ColumnStyles.Add(new(SizeType.Absolute, 188)); shell.ColumnStyles.Add(new(SizeType.Percent, 100));
+        shell.RowStyles.Add(new(SizeType.AutoSize)); shell.RowStyles.Add(new(SizeType.Percent, 100)); Controls.Add(shell);
+        var side = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.Sidebar, ColumnCount = 1, RowCount = 4, Margin = new Padding(0), Padding = new Padding(10, 14, 10, 12) };
+        side.ColumnStyles.Add(new(SizeType.Percent, 100)); side.RowStyles.Add(new(SizeType.Absolute, 52)); side.RowStyles.Add(new(SizeType.Percent, 100)); side.RowStyles.Add(new(SizeType.Absolute, 50)); side.RowStyles.Add(new(SizeType.Absolute, 54));
+        side.Controls.Add(new Label { Text = "ThermalDesk", Dock = DockStyle.Fill, ForeColor = Theme.Text, Font = new Font("Segoe UI Semibold", 14f), Padding = new Padding(8, 4, 0, 0) }, 0, 0);
+        var menuButtons = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0) }; side.Controls.Add(menuButtons, 0, 1);
+        shell.Controls.Add(side, 0, 0); shell.SetRowSpan(side, 2);
+        var header = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 2, Padding = new Padding(18, 12, 14, 4), Margin = new Padding(0) };
+        header.ColumnStyles.Add(new(SizeType.Percent, 100)); header.ColumnStyles.Add(new(SizeType.AutoSize)); header.RowStyles.Add(new(SizeType.AutoSize)); header.RowStyles.Add(new(SizeType.AutoSize)); shell.Controls.Add(header, 1, 0);
+        var pageTitle = new Label { Text = "Overview", AutoSize = true, Font = new Font("Segoe UI Semibold", 17f), Margin = new Padding(0, 2, 0, 2) }; header.Controls.Add(pageTitle, 0, 0);
+        var tools = new BufferedFlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, Margin = new Padding(0) };
         liveButton = Button("Start live control", async () => await Switch(true), true); tools.Controls.Add(liveButton);
         tools.Controls.Add(Button("Stop", async () => await Run(async () => await engine.Stop())));
+        previewButton = Button("Preview", async () => await Switch(false)); tools.Controls.Add(previewButton);
         tools.Controls.Add(Button("Profile…", ProfileMenu));
         if (!StartupManager.Elevated) tools.Controls.Add(Button("Restart as admin", async () => await RestartElevated()));
-        shell.Controls.Add(tools, 0, 1);
-        session.AutoSize = false; session.Dock = DockStyle.Fill; session.Height = 28; session.AutoEllipsis = true; session.TextAlign = ContentAlignment.MiddleLeft;
-        var statusLayout = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 3, Margin = new Padding(3, 0, 3, 8) };
-        statusLayout.RowStyles.Add(new(SizeType.Absolute, 28)); statusLayout.RowStyles.Add(new(SizeType.AutoSize)); statusLayout.RowStyles.Add(new(SizeType.AutoSize));
+        header.Controls.Add(tools, 1, 0);
+        session.AutoSize = false; session.Dock = DockStyle.Fill; session.Height = 22; session.AutoEllipsis = true; session.TextAlign = ContentAlignment.MiddleLeft; session.Margin = new Padding(0);
+        profileStatus.Margin = attention.Margin = new Padding(0, 1, 0, 1);
+        var statusLayout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 1, RowCount = 3, Margin = new Padding(0, 0, 0, 4) };
+        statusLayout.RowStyles.Add(new(SizeType.Absolute, 22)); statusLayout.RowStyles.Add(new(SizeType.AutoSize)); statusLayout.RowStyles.Add(new(SizeType.AutoSize));
         session.ForeColor = Muted; statusLayout.Controls.Add(session, 0, 0); statusLayout.Controls.Add(profileStatus, 0, 1); statusLayout.Controls.Add(attention, 0, 2);
         statusLayout.SizeChanged += (_, _) => { profileStatus.MaximumSize = attention.MaximumSize = new Size(Math.Max(100, statusLayout.ClientSize.Width - 12), 0); };
-        shell.Controls.Add(statusLayout, 0, 2);
-        var tabs = new ThemedTabControl { Dock = DockStyle.Fill, Padding = new Point(18, 8) };
-        shell.Controls.Add(tabs, 0, 3);
+        header.Controls.Add(statusLayout, 0, 1); header.SetColumnSpan(statusLayout, 2);
+        var tabs = new PageHost { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        shell.Controls.Add(tabs, 1, 1);
         var dashboard = Page(tabs, "Overview");
         var layout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(12) };
         layout.ColumnStyles.Add(new(SizeType.Percent, 58)); layout.ColumnStyles.Add(new(SizeType.Percent, 42));
-        layout.RowStyles.Add(new(SizeType.Absolute, 108)); layout.RowStyles.Add(new(SizeType.Absolute, 170)); layout.RowStyles.Add(new(SizeType.Percent, 100));
+        layout.RowStyles.Add(new(SizeType.Absolute, 118)); layout.RowStyles.Add(new(SizeType.Absolute, 210)); layout.RowStyles.Add(new(SizeType.Percent, 100));
         dashboard.Controls.Add(layout);
-        var metrics = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
-        for (int i = 0; i < 3; i++) metrics.ColumnStyles.Add(new(SizeType.Percent, 33.333f));
-        metrics.Controls.Add(Metric(cpu), 0, 0); metrics.Controls.Add(Metric(gpu), 1, 0); metrics.Controls.Add(Metric(memory), 2, 0);
+        var metrics = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, Margin = new Padding(0) };
+        for (int i = 0; i < 4; i++) metrics.ColumnStyles.Add(new(SizeType.Percent, 25));
+        metrics.Controls.Add(Metric(cpu), 0, 0); metrics.Controls.Add(Metric(gpu), 1, 0); metrics.Controls.Add(Metric(memory), 2, 0); metrics.Controls.Add(Metric(fanSummary), 3, 0);
         layout.Controls.Add(metrics, 0, 0); layout.SetColumnSpan(metrics, 2);
-        panelPreview.Dock = DockStyle.Fill; panelPreview.SizeMode = PictureBoxSizeMode.Zoom; panelPreview.BackColor = Background;
+        panelPreview.Dock = DockStyle.Fill; panelPreview.SizeMode = PictureBoxSizeMode.Zoom; panelPreview.BackColor = Theme.Card;
         layout.Controls.Add(Group("3.9-inch panel · 480 × 128", panelPreview), 0, 1);
-        aioPreview.Dock = DockStyle.Fill; aioPreview.SizeMode = PictureBoxSizeMode.Zoom; aioPreview.BackColor = Background;
+        aioPreview.Dock = DockStyle.Fill; aioPreview.SizeMode = PictureBoxSizeMode.Zoom; aioPreview.BackColor = Theme.Card;
         var aioBox = Group("TOUGHLIQUID AX · 480 × 480", aioPreview);
         layout.Controls.Add(aioBox, 1, 1); layout.SetRowSpan(aioBox, 2);
         ConfigureText(deviceStatus); layout.Controls.Add(Group("Device state / safety", deviceStatus), 0, 2);
-        var coolingPage = Page(tabs, "Cooling + RGB");
-        var coolingLayout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, RowCount = 4, Padding = new Padding(12) };
+        var coolingPage = Page(tabs, "Cooling");
+        var coolingLayout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, Padding = new Padding(12, 0, 12, 10), Margin = new Padding(0) };
         coolingLayout.ColumnStyles.Add(new(SizeType.Percent, 100));
-        coolingLayout.RowStyles.Add(new(SizeType.AutoSize)); coolingLayout.RowStyles.Add(new(SizeType.AutoSize)); coolingLayout.RowStyles.Add(new(SizeType.Percent, 100)); coolingLayout.RowStyles.Add(new(SizeType.AutoSize));
+        coolingLayout.RowStyles.Add(new(SizeType.AutoSize)); coolingLayout.RowStyles.Add(new(SizeType.Percent, 100)); coolingLayout.RowStyles.Add(new(SizeType.AutoSize));
         coolingPage.Controls.Add(coolingLayout);
-        var coolingNotice = new Label { AutoSize = true, ForeColor = Color.FromArgb(255, 194, 100), Margin = new Padding(3, 3, 3, 12), Text = "Identify wiring and keep independent thermal protection. Software cannot guarantee protection after a crash, USB loss or before sign-in.\nStop requests captured duties back; it does not hand control to the BIOS." };
-        coolingLayout.SizeChanged += (_, _) => coolingNotice.MaximumSize = new Size(Math.Max(100, coolingLayout.ClientSize.Width - 36), 0);
-        coolingLayout.Controls.Add(coolingNotice, 0, 0);
-        var flags = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-        cooling.AutoSize = wiring.AutoSize = rgb.AutoSize = true; flags.Controls.AddRange([cooling, rgb, monitorFans, wiring, advancedPorts]); coolingLayout.Controls.Add(flags, 0, 1);
-        advancedPorts.CheckedChanged += (_, _) => SetAdvancedPortColumns(advancedPorts.Checked);
-        BuildPorts(); coolingLayout.Controls.Add(ports, 0, 2);
-        var extras = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(0, 8, 0, 0), Name = "CoolingActions" };
-        color.Width = 100; serial.Width = 190;
-        extras.Controls.AddRange([new Label { Text = "Default RGB color", AutoSize = true }, color, Button("Choose default…", PickColor), new Label { Text = "Controller serial (optional)", AutoSize = true }, serial]);
-        extras.Controls.Add(new Label { Text = "Managed fans:", AutoSize = true });
-        extras.Controls.Add(Button("RGB schedule…", () =>
+        var flags = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Name = "CoolingActions", Margin = new Padding(3, 0, 3, 2) };
+        flags.Controls.AddRange([cooling, wiring, monitorFans, advancedPorts, new Label { Text = "All fans:", AutoSize = true, ForeColor = Muted, Margin = new Padding(8, 9, 4, 0) }]); coolingLayout.Controls.Add(flags, 0, 0);
+        foreach (var preset in Enum.GetValues<FanPreset>())
         {
-            using var editor = new RgbScheduleForm(ReadSettings());
-            if (editor.ShowDialog(this) != DialogResult.OK) return;
-            settings.RgbScheduleEnabled = editor.Result.RgbScheduleEnabled;
-            settings.RgbScheduleEntries = editor.Result.RgbScheduleEntries;
-            QueueSettingsApply();
-        }));
-        foreach (var preset in Enum.GetValues<FanPreset>()) extras.Controls.Add(Button(preset.ToString(), () => ApplyFanPreset(preset)));
-        coolingLayout.Controls.Add(extras, 0, 3);
+            var presetButton = Button(preset.ToString(), () => ApplyFanPreset(preset)); flags.Controls.Add(presetButton);
+            hints.SetToolTip(presetButton, preset switch { FanPreset.Silent => "Put every controlled fan on a quiet curve. Your own curves are kept; Custom brings them back.", FanPreset.Custom => "Return every controlled fan to your own curve.", _ => "Run every controlled fan at a constant 100%. Loud." });
+        }
+        BuildPorts();
+        studio = new CoolingStudio(() => engine.Latest);
+        var coolingViews = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) }; coolingViews.Controls.Add(studio); coolingViews.Controls.Add(ports); coolingLayout.Controls.Add(coolingViews, 0, 1); ports.Visible = false;
+        var serialRow = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, Visible = false }; serial.Width = 190;
+        serialRow.Controls.AddRange([new Label { Text = "Controller serial (only with several controllers)", AutoSize = true, Margin = new Padding(6, 8, 6, 0) }, serial]); coolingLayout.Controls.Add(serialRow, 0, 2);
+        advancedPorts.CheckedChanged += (_, _) =>
+        {
+            if (!advancedPorts.Checked) SyncStudio();
+            ports.Visible = serialRow.Visible = advancedPorts.Checked; studio.Visible = !advancedPorts.Checked; if (Visible) RefreshData();
+        };
+        studio.PortEdited += port => AcceptPortEditorResult(PortRow(port.Port), MergeCooling(port), fromStudio: true);
+        studio.ResponseEdited += QueueSettingsApply;
+        studio.DetailsRequested += port => OpenPortEditor(port, lighting: false);
+        studio.LoadResponse(initial.Response); studio.LoadPorts(initial.Ports);
         var displays = Page(tabs, "Displays");
         var displayLayout = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(12) };
         displayLayout.ColumnStyles.Add(new(SizeType.Percent, 50)); displayLayout.ColumnStyles.Add(new(SizeType.Percent, 50));
@@ -149,11 +160,14 @@ internal sealed partial class MainForm : Form
         panelEditor = new("3.9-inch LCD · 264A:233D", settings.Panel, 480, 128, () => engine.Latest with { RenderTime = DateTimeOffset.Now }); aioEditor = new("TOUGHLIQUID AX · 264A:2328", settings.Aio, 480, 480, () => engine.Latest with { RenderTime = DateTimeOffset.Now });
         displayLayout.Controls.Add(panelEditor, 0, 0); displayLayout.Controls.Add(aioEditor, 1, 0);
         displayLayout.Controls.Add(new Label { Dock = DockStyle.Fill, ForeColor = Muted, Text = "Edit widgets: pages, gauges, graphs and online JPEG/PNG/MJPEG. Page 0 stays visible; other pages rotate.\nOnline sources fetch only in Live (up to four). Screen mirroring may show private information. No web server or cloud account." }, 0, 1); displayLayout.SetColumnSpan(displayLayout.GetControlFromPosition(0, 1)!, 2);
-        var sensorsPage = Page(tabs, "Sensors");
+        var sensorsPage = Page(tabs, "Sensors"); sensorsPage.Padding = new Padding(12, 0, 12, 10);
         sensorSelector = new SensorSelector(initial.PreferredGpuId, () => engine.Latest, initial.AllowMonitoringOnly); sensorsPage.Controls.Add(sensorSelector); sensorSelector.SettingsChanged += QueueSettingsApply;
         var preferences = Page(tabs, "Settings");
         var preferenceLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(24) };
         preferences.Controls.Add(preferenceLayout);
+        preferenceLayout.Controls.Add(new Label { Text = "Sensors", AutoSize = true, ForeColor = Accent, Font = new Font(Font.FontFamily, 14, FontStyle.Bold), Margin = new Padding(0, 0, 0, 12) });
+        var pollRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 22) };
+        pollRow.Controls.Add(new Label { AutoSize = true, Text = "Read temperatures every (seconds)", Margin = new Padding(0, 5, 10, 0) }); pollRow.Controls.Add(poll); preferenceLayout.Controls.Add(pollRow);
         preferenceLayout.Controls.Add(new Label { Text = "Startup, profile and tray", AutoSize = true, ForeColor = Accent, Font = new Font(Font.FontFamily, 14, FontStyle.Bold), Margin = new Padding(0, 0, 0, 18) });
         preferenceLayout.Controls.Add(Button("Windows sign-in…", ConfigureStartup));
         resumeLastProfile.Checked = initial.ResumeLastProfileOnLaunch ?? (initial.LastSessionWasLive || initial.StartLiveAtSignIn);
@@ -201,18 +215,25 @@ internal sealed partial class MainForm : Form
         var activityPage = Page(tabs, "Process activity");
         var activityLayout = new Panel { Dock = DockStyle.Fill, Padding = new Padding(18) }; activityPage.Controls.Add(activityLayout);
         ConfigureText(processActivityLog); activityLayout.Controls.Add(processActivityLog); activityLayout.Controls.Add(processActivityStatus);
-        var logsPage = Page(tabs, "Log + diagnostics"); ConfigureText(log); logsPage.Controls.Add(log);
+        var logsPage = Page(tabs, "Log + diagnostics"); logsPage.Padding = new Padding(18, 0, 14, 12); ConfigureText(log); logsPage.Controls.Add(log);
         attention.LinkClicked += (_, _) => tabs.SelectedTab = attentionOpensCooling ? coolingPage : logsPage;
         if (startupWarning.Length > 0) log.Text = "STARTUP RECOVERY: " + startupWarning + Environment.NewLine;
         var diag = Button("Export diagnostics", ExportDiagnostics); diag.Dock = DockStyle.Bottom; logsPage.Controls.Add(diag); diag.BringToFront();
-        var about = Page(tabs, "About");
-        var aboutText = new TextBox(); ConfigureText(aboutText); aboutText.Text = $"ThermalDesk {typeof(MainForm).Assembly.GetName().Version?.ToString(3)} — native telemetry + experimental Thermaltake control\r\n\r\nTelemetry: Intel/AMD CPUs; Intel/AMD/NVIDIA GPUs where supported by hardware/driver access. Missing readings stay unavailable. Sensors shows the exact device and source. Shared RAM is not dedicated VRAM.\r\n\r\nUSB devices: 264A:233D panel, 264A:2328 AX LCD, 264A:232B five-port fan controller. Unknown descriptors/firmware are rejected. This is not universal motherboard fan/RGB control.\r\n\r\nYour saved profile loads automatically. Previously armed profiles can resume Live; Settings controls this choice. Enable the correct USB output before Start live control, or opt into monitoring-only in Sensors. CPU sensors can require administrator access and supported PawnIO.\r\n\r\nAutomatic Live is opt-in. Hold Shift or use --preview to bypass it. Vendor conflicts block USB control, not monitoring-only. Apps are never killed. This is not a before-login cooling service.\r\n\r\nLog widgets: compact AI throughput or Gaming FPS/frame time/network RTT, only when the selected log reports them. PresentMon presentation cadence and PC latency are not network ping. No game injection or automatic tracing.\r\n\r\nDuty % is a controller request, not watts or RPM. PWM/DC electrical switching is not exposed. BIOS pump control remains unchanged. A crash, USB loss or frozen process cannot be made safe by an exit handler. Keep independent firmware/BIOS thermal protection.\r\n\r\nPhysical acceptance is required for LCD images, RGB colors, wiring and cooling. Automated tests are not certification. No PSU/RAM RGB/cloud/firmware updates. No network server. GPL-3.0-or-later; see LICENSE and THIRD-PARTY-NOTICES.txt."; about.Controls.Add(aboutText);
-        var bottom = new BufferedTableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3 };
-        bottom.ColumnStyles.Add(new(SizeType.Absolute, 145)); bottom.ColumnStyles.Add(new(SizeType.Absolute, 80)); bottom.ColumnStyles.Add(new(SizeType.Percent, 100));
-        bottom.Controls.Add(new Label { Text = "Sensor interval (s)", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
-        poll.Value = initial.PollSeconds; bottom.Controls.Add(poll, 1, 0);
-        resources.AutoSize = false; resources.Dock = DockStyle.Fill; resources.AutoEllipsis = true; resources.TextAlign = ContentAlignment.MiddleLeft;
-        resources.ForeColor = Muted; bottom.Controls.Add(resources, 2, 0); shell.Controls.Add(bottom, 0, 4);
+        var about = Page(tabs, "About"); about.Padding = new Padding(18, 0, 14, 12);
+        var aboutText = new TextBox { TabStop = false }; ConfigureText(aboutText); aboutText.Text = $"ThermalDesk {typeof(MainForm).Assembly.GetName().Version?.ToString(3)} — native telemetry + experimental Thermaltake control\r\n\r\nTelemetry: Intel/AMD CPUs; Intel/AMD/NVIDIA GPUs where supported by hardware/driver access. Missing readings stay unavailable. Sensors shows the exact device and source. Shared RAM is not dedicated VRAM.\r\n\r\nUSB devices: 264A:233D panel, 264A:2328 AX LCD, 264A:232B five-port fan controller. Unknown descriptors/firmware are rejected. This is not universal motherboard fan/RGB control.\r\n\r\nYour saved profile loads automatically. Previously armed profiles can resume Live; Settings controls this choice. Enable the correct USB output before Start live control, or opt into monitoring-only in Sensors. CPU sensors can require administrator access and supported PawnIO.\r\n\r\nAutomatic Live is opt-in. Hold Shift or use --preview to bypass it. Vendor conflicts block USB control, not monitoring-only. Apps are never killed. This is not a before-login cooling service.\r\n\r\nLog widgets: compact AI throughput or Gaming FPS/frame time/network RTT, only when the selected log reports them. PresentMon presentation cadence and PC latency are not network ping. No game injection or automatic tracing.\r\n\r\nDuty % is a controller request, not watts or RPM. PWM/DC electrical switching is not exposed. BIOS pump control remains unchanged. A crash, USB loss or frozen process cannot be made safe by an exit handler. Keep independent firmware/BIOS thermal protection.\r\n\r\nPhysical acceptance is required for LCD images, RGB colors, wiring and cooling. Automated tests are not certification. No PSU/RAM RGB/cloud/firmware updates. No network server. GPL-3.0-or-later; see LICENSE and THIRD-PARTY-NOTICES.txt."; about.Controls.Add(aboutText);
+        var lightingPage = Page(tabs, "Lighting"); BuildLightingPage(lightingPage);
+        var order = new[] { (dashboard, "Overview"), (coolingPage, "Cooling"), (lightingPage, "Lighting"), (displays, "Displays"), (sensorsPage, "Sensors"), (activityPage, "Processes"), (preferences, "Settings"), (logsPage, "Diagnostics"), (about, "About") };
+        navigation = order.Select(entry =>
+        {
+            var item = new ThemedButton(entry.Item2, ButtonLook.Navigation) { Width = 168, Height = 38, Margin = new Padding(0, 0, 0, 2), Font = new Font("Segoe UI", 10.5f), AccessibleName = entry.Item2 + " page", Tag = entry.Item1 };
+            item.Click += (_, _) => tabs.SelectedTab = entry.Item1; menuButtons.Controls.Add(item); return item;
+        }).ToArray();
+        void MarkPage() { foreach (var item in navigation) item.SetSelected(ReferenceEquals(item.Tag, tabs.SelectedTab)); pageTitle.Text = navigation.FirstOrDefault(item => item.Selected)?.Text ?? ""; }
+        tabs.SelectedIndexChanged += (_, _) => { MarkPage(); if (ReferenceEquals(tabs.SelectedTab, about)) aboutText.Select(0, 0); }; MarkPage();
+        sideTemperatures.Dock = DockStyle.Fill; sideTemperatures.ForeColor = Theme.Text; sideTemperatures.Font = new Font("Segoe UI Semibold", 10f); sideTemperatures.Padding = new Padding(8, 4, 0, 0); side.Controls.Add(sideTemperatures, 0, 2);
+        poll.Value = initial.PollSeconds;
+        resources.AutoSize = false; resources.Dock = DockStyle.Fill; resources.AutoEllipsis = true; resources.TextAlign = ContentAlignment.BottomLeft; resources.Font = new Font("Segoe UI", 8.5f); resources.Padding = new Padding(8, 0, 0, 0);
+        resources.ForeColor = Muted; side.Controls.Add(resources, 0, 3);
         cooling.Checked = initial.CoolingEnabled; wiring.Checked = initial.CoolingWiringConfirmed; rgb.Checked = initial.RgbEnabled; monitorFans.Checked = initial.MonitorFanController; color.Text = initial.RgbColor; serial.Text = initial.ControllerSerial;
         TrackSettingsChanges(cooling); TrackSettingsChanges(wiring); TrackSettingsChanges(rgb); TrackSettingsChanges(monitorFans);
         TrackSettingsChanges(color); TrackSettingsChanges(serial); TrackSettingsChanges(poll); TrackSettingsChanges(panelEditor); TrackSettingsChanges(aioEditor);
@@ -246,10 +267,10 @@ internal sealed partial class MainForm : Form
         };
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized && tray.Visible) HideToTray(); };
         FormClosing += ClosingAsync;
-        ApplyColors(this);
+        Theme.StyleInputs(this);
         hints.SetToolTip(cooling, "Controls only explicitly managed USB ports, not motherboard headers or the BIOS pump. Changing ownership requires Stop and confirmation.");
         hints.SetToolTip(wiring, "Confirm actual fan/pump wiring and independent hardware thermal protection before enabling cooling.");
-        hints.SetToolTip(rgb, "Global RGB master. Live control is also required. Disable to release lighting control; choose Turn off in a port editor to keep that port dark.");
+        hints.SetToolTip(rgb, "Global RGB master. Live control is also required. Disable to release lighting control; choose OFF in a port editor to keep that port dark.");
         hints.SetToolTip(monitorFans, "Read RPM and reported duty without changing fan speeds. Requires Live and exclusive access to the TT controller.");
         hints.SetToolTip(color, "Default six-digit RGB hex color, for example 00FFAA. Per-port colors or multi-color effects can override it.");
         hints.SetToolTip(serial, "Leave empty for one supported controller. With several controllers, enter the exact serial from Device state.");
@@ -267,24 +288,14 @@ internal sealed partial class MainForm : Form
             });
     }
     private static TabPage Page(TabControl tabs, string title) { var p = new TabPage(title) { BackColor = Background, ForeColor = Color.White }; tabs.TabPages.Add(p); return p; }
-    private static GroupBox Group(string title, Control control) { var b = new GroupBox { Text = title, Dock = DockStyle.Fill, ForeColor = Muted, Padding = new Padding(10), Margin = new Padding(5) }; b.Controls.Add(control); return b; }
-    private static Panel Metric(Label l) { var p = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Padding = new Padding(14), Margin = new Padding(5) }; l.Dock = DockStyle.Fill; l.Font = new Font("Segoe UI", 15, FontStyle.Bold); p.Controls.Add(l); return p; }
+    private static CardBox Group(string title, Control control) { var b = new CardBox { Text = title }; if (control is TextBox) control.BackColor = Theme.Card; b.Controls.Add(control); return b; }
+    private static CardBox Metric(MetricLabel l) { var p = new CardBox { Padding = new Padding(14, 14, 10, 8) }; l.BackColor = Theme.Card; p.Controls.Add(l); return p; }
     private Button Button(string title, Action click, bool accent = false)
     {
-        var b = new Button { Text = title, AutoSize = true, Height = 35, FlatStyle = FlatStyle.Flat, Margin = new Padding(3), BackColor = accent ? Accent : Surface, ForeColor = accent ? Background : Color.White, Padding = new Padding(6, 3, 6, 3) };
-        b.FlatAppearance.BorderColor = Color.FromArgb(52, 75, 92);
+        var b = new ThemedButton(title, accent ? ButtonLook.Primary : ButtonLook.Normal);
         b.Click += (_, _) => { try { click(); } catch (Exception e) { Error(e); } }; return b;
     }
     private static void ConfigureText(TextBox t) { t.Multiline = t.ReadOnly = true; t.ScrollBars = ScrollBars.Vertical; t.Dock = DockStyle.Fill; t.BorderStyle = BorderStyle.None; t.Font = new Font("Consolas", 10); }
-    private static void ApplyColors(Control parent)
-    {
-        foreach (Control c in parent.Controls)
-        {
-            if (c is TextBox or ComboBox or NumericUpDown) { c.BackColor = Surface; c.ForeColor = Color.White; }
-            else if (c is Label && c.ForeColor == SystemColors.ControlText) c.ForeColor = Color.White;
-            ApplyColors(c);
-        }
-    }
     private void BuildPorts()
     {
         ports.CellFormatting += (_, e) =>
@@ -294,11 +305,9 @@ internal sealed partial class MainForm : Form
         };
         ports.Dock = DockStyle.Fill; ports.AllowUserToAddRows = ports.AllowUserToDeleteRows = false; ports.RowHeadersVisible = false; ports.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         ports.MultiSelect = false; ports.SelectionMode = DataGridViewSelectionMode.FullRowSelect; ports.AccessibleName = "Cooling ports and controller feedback";
-        ports.BackgroundColor = Surface; ports.BorderStyle = BorderStyle.None; ports.DefaultCellStyle.BackColor = Surface; ports.DefaultCellStyle.ForeColor = Color.White;
+        Theme.StyleGrid(ports);
         ports.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
-        ports.DefaultCellStyle.SelectionBackColor = Color.FromArgb(36, 81, 93); ports.EnableHeadersVisualStyles = false;
-        ports.ColumnHeadersDefaultCellStyle.BackColor = Background; ports.ColumnHeadersDefaultCellStyle.ForeColor = Muted; ports.RowTemplate.Height = 34;
-        ports.ColumnHeadersDefaultCellStyle.SelectionBackColor = Background; ports.ColumnHeadersDefaultCellStyle.SelectionForeColor = Muted;
+        ports.RowTemplate.Height = 34;
         ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "Port", ReadOnly = true, FillWeight = 85 });
         foreach (var pair in new[] { ("Role", Enum.GetNames<PortRole>()), ("Mode", Enum.GetNames<ControlMode>()), ("Source", Enum.GetNames<TemperatureSource>()) })
             ports.Columns.Add(new DataGridViewComboBoxColumn { Name = pair.Item1, DataSource = pair.Item2, FlatStyle = FlatStyle.Flat, FillWeight = pair.Item1 == "Source" ? 100 : 75 });
@@ -307,14 +316,13 @@ internal sealed partial class MainForm : Form
         ports.Columns.Add(new DataGridViewCheckBoxColumn { Name = "RGB", FillWeight = 36 });
         ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "LEDs", FillWeight = 36 });
         ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "Curve", HeaderText = "Curve · °C:% separated by ;", FillWeight = 210 });
-        ports.Columns.Add(new DataGridViewButtonColumn { Name = "Editor", HeaderText = "Curve / RGB", Text = "Edit…", UseColumnTextForButtonValue = true, FillWeight = 60 });
-        ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "Requested", HeaderText = "Request → target %", ReadOnly = true, FillWeight = 85, ToolTipText = "Current command → curve target. Automatic fan rises wait 4 seconds, then ramp by 3 percentage points/second. Critical heat responds immediately. Percentages are not RPM or watts." });
+        ports.Columns.Add(new DataGridViewButtonColumn { Name = "Editor", HeaderText = "Curve / RGB", Text = "Edit…", UseColumnTextForButtonValue = true, FillWeight = 60, FlatStyle = FlatStyle.Flat });
+        ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "Requested", HeaderText = "Request → target %", ReadOnly = true, FillWeight = 85, ToolTipText = "Current command → curve target. Rises and falls follow the reaction settings on the Cooling page. Percentages are not RPM or watts." });
         ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "Reported", HeaderText = "Reported %", ReadOnly = true, FillWeight = 55, ToolTipText = "Duty returned by the controller, not an independent measurement of electrical power." });
         ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "RPM", HeaderText = "RPM", ReadOnly = true, FillWeight = 50, ToolTipText = "Tachometer feedback in revolutions per minute; unavailable after Stop or a controller fault." });
         ports.Columns.Add(new DataGridViewTextBoxColumn { Name = "Lighting", HeaderText = "Lighting", ReadOnly = true, FillWeight = 100, ToolTipText = "Unmanaged, explicitly off, or the selected effect. Open Edit to change lighting independently from fan speed." });
         ports.Columns[0].HeaderText = "Port / location"; ports.Columns[0].FillWeight = 140;
-        foreach (DataGridViewColumn column in ports.Columns) column.MinimumWidth = column.Index is 0 or 8 or 10 or 13 ? 110 : 62;
-        SetAdvancedPortColumns(false);
+        foreach (DataGridViewColumn column in ports.Columns) column.MinimumWidth = column.Index switch { 8 => 130, 0 or 13 => 96, 2 or 3 => 92, 1 or 10 => 74, _ => 54 };
         var help = new[]
         {
             "Physical controller port, not a motherboard fan header. Edit to add a friendly name.",
@@ -343,36 +351,62 @@ internal sealed partial class MainForm : Form
         ports.CellContentClick += (_, e) =>
         {
             if (e.RowIndex < 0 || e.ColumnIndex != 9) return;
-            try
-            {
-                ports.EndEdit(); var row = ports.Rows[e.RowIndex]; using var editor = new PortEditorForm(ReadPort(row), () => engine.Latest, color.Text, rgb.Checked);
-                if (editor.ShowDialog(this) != DialogResult.OK) return;
-                AcceptPortEditorResult(row, editor.Result);
-            }
-            catch (Exception error) { Error(error); }
+            OpenPortEditor(Convert.ToInt32(ports.Rows[e.RowIndex].Cells[0].Value), lighting: false);
         };
     }
-    private void SetAdvancedPortColumns(bool advanced)
+    private DataGridViewRow PortRow(int port) => ports.Rows.Cast<DataGridViewRow>().Single(r => Convert.ToInt32(r.Cells[0].Value) == port);
+    private void OpenPortEditor(int port, bool lighting)
     {
-        int[] summary = [0, 2, 13, 12, 10, 11, 9];
-        foreach (DataGridViewColumn column in ports.Columns) column.Visible = advanced || summary.Contains(column.Index);
-        if (advanced)
+        try
         {
-            foreach (DataGridViewColumn column in ports.Columns) { column.AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill; column.DisplayIndex = column.Index; }
+            ports.EndEdit(); var row = PortRow(port); using var editor = new PortEditorForm(ReadPort(row), () => engine.Latest, color.Text, rgb.Checked);
+            if (lighting) editor.ShowLighting();
+            if (editor.ShowDialog(this) == DialogResult.OK) AcceptPortEditorResult(row, editor.Result);
         }
-        else
-        {
-            foreach (var (index, width) in new[] { (2, 100), (13, 130), (12, 72), (10, 126), (11, 82), (9, 82) })
-            { ports.Columns[index].AutoSizeMode = DataGridViewAutoSizeColumnMode.None; ports.Columns[index].Width = width; }
-            ports.Columns[0].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            for (int index = summary.Length - 1; index >= 0; index--) ports.Columns[summary[index]].DisplayIndex = 0;
-        }
+        catch (Exception error) { Error(error); }
     }
-    private void AcceptPortEditorResult(DataGridViewRow row, PortSettings value)
+    // The page edits cooling only. Lighting, names and wiring keep whatever the
+    // profile holds now, even if the page's copy is older.
+    private PortSettings MergeCooling(PortSettings edited)
+    {
+        var p = portDesign[edited.Port].Copy(); p.Mode = edited.Mode; p.Source = edited.Source; p.MinimumDuty = edited.MinimumDuty; p.FixedDuty = edited.FixedDuty;
+        p.Curve = edited.Curve.ToList(); p.CustomCurveBackup = edited.CustomCurveBackup.ToList(); return p;
+    }
+    private void SyncStudio()
+    {
+        try { studio.LoadPorts(ports.Rows.Cast<DataGridViewRow>().Select(ReadPort)); }
+        catch (Exception error) when (error is ArgumentException or FormatException or InvalidCastException or OverflowException)
+        { applyHint = "Pending · " + error.Message; applyFailed = true; }
+    }
+    private void BuildLightingPage(TabPage page)
+    {
+        var flow = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(18, 4, 18, 12) }; page.Controls.Add(flow);
+        flow.Controls.Add(rgb);
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 10, 0, 14) }; color.Width = 100; color.Margin = new Padding(6, 7, 3, 0);
+        row.Controls.AddRange([new Label { Text = "Default color", AutoSize = true, Margin = new Padding(3, 9, 3, 0) }, color, Button("Choose default…", PickColor)]);
+        row.Controls.Add(Button("RGB schedule…", () =>
+        {
+            using var editor = new RgbScheduleForm(ReadSettings());
+            if (editor.ShowDialog(this) != DialogResult.OK) return;
+            settings.RgbScheduleEnabled = editor.Result.RgbScheduleEnabled;
+            settings.RgbScheduleEntries = editor.Result.RgbScheduleEntries;
+            QueueSettingsApply();
+        }));
+        flow.Controls.Add(row);
+        foreach (var port in settings.Ports.OrderBy(p => p.Port))
+        {
+            int number = port.Port; var card = new CardBox { Dock = DockStyle.None, Size = new Size(620, 58), Margin = new Padding(3, 3, 3, 5), Padding = new Padding(14, 10, 10, 8) };
+            var state = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false }; var edit = Button("Edit lighting…", () => OpenPortEditor(number, lighting: true)); edit.Dock = DockStyle.Right; edit.AccessibleName = $"Edit lighting of port {number}";
+            card.Controls.Add(state); card.Controls.Add(edit); flow.Controls.Add(card); lightingRows.Add((number, state));
+        }
+        flow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(640, 0), ForeColor = Muted, Margin = new Padding(3, 8, 3, 0), Text = "Lighting never changes fan speed. Colors chosen for one port win over the default color." });
+    }
+    private void AcceptPortEditorResult(DataGridViewRow row, PortSettings value, bool fromStudio = false)
     {
         var p = value.Copy(); portDesign[p.Port] = p;
         row.SetValues(p.Port, p.Role.ToString(), p.Mode.ToString(), p.Source.ToString(), p.MinimumDuty, p.FixedDuty, p.Rgb, p.LedCount,
             string.Join(';', p.Curve.Select(x => $"{x.Temperature.ToString(CultureInfo.InvariantCulture)}:{x.Duty.ToString(CultureInfo.InvariantCulture)}")));
+        if (!fromStudio) SyncStudio();
         // RGB effects, colors and names are not represented in editable grid cells.
         // Accepting the dialog must enqueue an update even if every grid value is unchanged.
         QueueSettingsApply();
@@ -400,7 +434,7 @@ internal sealed partial class MainForm : Form
         ports.EndEdit();
         var s = new Settings { PollSeconds = (int)poll.Value, PreferredGpuId = sensorSelector.Read(), CoolingEnabled = cooling.Checked, CoolingWiringConfirmed = wiring.Checked, RgbEnabled = rgb.Checked, MonitorFanController = monitorFans.Checked, StartLiveAtSignIn = settings.StartLiveAtSignIn, ResumeLastProfileOnLaunch = resumeLastProfile.Checked, ShowTechnicalDetails = technicalDetails.Checked, MinimizeAfterStartup = minimizeAfterStartup.Checked, MinimizeWhenClosed = minimizeWhenClosed.Checked, RgbColor = color.Text.Trim().TrimStart('#'), ControllerSerial = serial.Text.Trim(), Panel = panelEditor.Read(), Aio = aioEditor.Read() };
         s.ProcessMonitorEnabled = processMonitoring.Checked; s.ProcessSampleSeconds = (int)processInterval.Value; s.LogSampleSeconds = (int)logInterval.Value;
-        s.AllowMonitoringOnly = sensorSelector.AllowMonitoringOnly;
+        s.AllowMonitoringOnly = sensorSelector.AllowMonitoringOnly; s.Response = studio.ReadResponse();
         s.LastSessionWasLive = settings.LastSessionWasLive;
         s.ResumeLastProfileOnLaunch = resumeLastProfile.Checked ? true : settings.ResumeLastProfileOnLaunch.HasValue ? false : null;
         s.RgbScheduleEnabled = settings.RgbScheduleEnabled;
@@ -419,7 +453,7 @@ internal sealed partial class MainForm : Form
             row.SetValues(p.Port, p.Role.ToString(), p.Mode.ToString(), p.Source.ToString(), p.MinimumDuty, p.FixedDuty, p.Rgb, p.LedCount,
                 string.Join(';', p.Curve.Select(x => $"{x.Temperature.ToString(CultureInfo.InvariantCulture)}:{x.Duty.ToString(CultureInfo.InvariantCulture)}")));
         }
-        QueueSettingsApply();
+        SyncStudio(); QueueSettingsApply();
     }
     private async Task Run(Func<Task> action)
     {
@@ -509,7 +543,7 @@ internal sealed partial class MainForm : Form
         static string Load(double? x) => x.HasValue && double.IsFinite(x.Value) && x is >= 0 and <= 100 ? $"{x:0}% load" : "Load unavailable";
         SetText(cpu, engine.Live && !t.CpuTemperature.HasValue && !StartupManager.Elevated ? "CPU\nUnavailable · restart as admin" : $"CPU\n{Temp(t.CpuTemperature)}   ·   {Load(t.CpuLoad)}");
         SetText(gpu, $"GPU\n{Temp(t.GpuTemperature)}   ·   {Load(t.GpuLoad)}");
-        SetText(memory, $"MEMORY\n{(t.MemoryUsedPercent.HasValue ? $"{t.MemoryUsedPercent:0}% physical used" : "Unavailable")}");
+        SetText(memory, $"MEMORY\n{(t.MemoryUsedPercent.HasValue ? $"{t.MemoryUsedPercent:0}%   ·   physical memory in use" : "Unavailable")}");
         if (stale)
         {
             SetText(cpu, "CPU\nLast sample · " + Temp(t.CpuTemperature));
@@ -517,19 +551,29 @@ internal sealed partial class MainForm : Form
             SetText(memory, "MEMORY\nLast sample · " + (t.MemoryUsedPercent.HasValue ? $"{t.MemoryUsedPercent:0}%" : "Unavailable"));
         }
         cpu.ForeColor = gpu.ForeColor = memory.ForeColor = stale ? Muted : Color.White;
+        var spinning = engine.Fans.Values.ToArray();
+        SetText(fanSummary, spinning.Length == 0 ? "FANS\nNo reading" : $"FANS\n{spinning.Average(f => f.Duty):0}%   ·   {spinning.Average(f => f.Rpm):0} RPM average");
+        SetText(sideTemperatures, $"CPU  {(t.CpuTemperature is { } c ? $"{c:0} °C" : "—")}\nGPU  {(t.GpuTemperature is { } g ? $"{g:0} °C" : "—")}"); sideTemperatures.ForeColor = stale ? Muted : Theme.Text;
+        if (studio.Visible) studio.UpdateLive(port =>
+        {
+            bool hasReading = engine.Fans.TryGetValue(port, out var reading); bool hasCommand = engine.FanCommands.TryGetValue(port, out var command);
+            return new(hasReading ? reading!.Rpm : null, hasReading ? reading!.Duty : null, hasCommand ? command!.RequestedDuty : null, hasCommand ? command!.TargetDuty : null, hasCommand ? command!.Reason : engine.Status.TryGetValue($"Port {port}", out var portState) ? portState : "");
+        });
+        foreach (var (port, state) in lightingRows) if (state.Visible && portDesign.TryGetValue(port, out var lit))
+            SetText(state, $"{PortCard.DisplayName(lit)}   ·   {(!rgb.Checked && Lighting.IsManaged(lit) ? "Paused: lighting control is off" : Lighting.StateLabel(lit))}");
         if (sensorSelector.Visible) sensorSelector.UpdateTelemetry();
         string sessionText = engine.Cancelled ? "CONTROL PAUSED · see Log + diagnostics, then Stop before reconnecting" : engine.Running ? (engine.Live ? "RUNNING · saved devices active · valid edits apply automatically" : "PREVIEW · sample values only · devices are not controlled") : "STOPPED · your saved profile is loaded; devices are not controlled";
         if (engine.Running && engine.Live && settings.AllowMonitoringOnly && !settings.HasUsbSelection) sessionText = "MONITORING ONLY · real sensors/processes · no USB outputs selected";
         if (engine.Running && !engine.Live && settings.StartLiveAtSignIn && !settings.HasLiveSelection)
             sessionText = "PREVIEW · no live output selected · automatic Live is paused";
-        session.ForeColor = engine.ControllerFault || engine.Cancelled || engine.PowerPaused || engine.CleanupFailed ? Color.FromArgb(255, 194, 100) : Accent;
+        session.ForeColor = engine.ControllerFault || engine.Cancelled || engine.PowerPaused || engine.CleanupFailed ? Theme.Warning : Accent;
         UpdatePowerSessionButtons();
         if (engine.PowerPaused || engine.CleanupFailed || PowerCleanupPending || powerPauseFailure.Length > 0) sessionText = PowerSessionMessage;
         if (engine.ControllerFault) sessionText = "CONTROLLER BLOCKED / FAULT · see log · verify vendor control";
         if (engine.ControllerFault && (engine.PowerPaused || engine.CleanupFailed || PowerCleanupPending || powerPauseFailure.Length > 0)) sessionText += " · " + PowerSessionMessage;
         if (startupWarning.Length > 0) { sessionText += " · PROFILE RECOVERY"; session.ForeColor = Color.Orange; }
         SetText(profileStatus, applyHint.Length == 0 ? "Profile loaded · valid edits save automatically" : applyHint);
-        profileStatus.ForeColor = applyFailed ? Color.FromArgb(255, 194, 100) : Muted;
+        profileStatus.ForeColor = applyFailed ? Theme.Warning : Muted;
         string action = engine.ControllerFault && engine.Status.TryGetValue("Controller", out var controllerStatus)
             ? controllerStatus + (engine.CleanupFailed || powerPauseFailure.Length > 0 ? " · " + PowerSessionMessage : "") + " · Open diagnostics"
             : engine.PowerPaused || engine.CleanupFailed || PowerCleanupPending || powerPauseFailure.Length > 0 ? PowerSessionMessage
@@ -570,7 +614,7 @@ internal sealed partial class MainForm : Form
         var now = DateTime.UtcNow; double elapsed = (now - lastResource).TotalSeconds;
         double percent = elapsed > 0 ? (p.TotalProcessorTime - lastCpu).TotalSeconds / elapsed / Environment.ProcessorCount * 100 : 0;
         string detail = settings.ShowTechnicalDetails ? $" · {p.Threads.Count} threads · {p.HandleCount} handles" : "";
-        SetText(resources, $"    {(StartupManager.Elevated ? "Administrator" : "Limited user")} · ThermalDesk: {(now < resourceWarmup ? "warming up" : $"{percent:0.00}% CPU")} · {p.WorkingSet64 / 1048576d:0} MiB{detail}");
+        SetText(resources, $"{(StartupManager.Elevated ? "Administrator" : "Limited user")}\n{(now < resourceWarmup ? "Starting" : $"{percent:0.00}% CPU")} · {p.WorkingSet64 / 1048576d:0} MB{detail}");
         lastCpu = p.TotalProcessorTime; lastResource = now;
     }
     private static void SetText(Control control, string value) { if (control.Text != value) control.Text = value; }
@@ -658,7 +702,7 @@ internal sealed partial class MainForm : Form
                 if (candidate.RgbScheduleEnabled) summary += "\n\nRGB schedule enabled: local PC time; may dim/turn off managed lighting.";
                 if (MessageBox.Show(this, summary, "Import profile", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
                 string backup = ImportProfile(d.FileName);
-                Info("Profile loaded into this window and saved. No restart is needed.\n\n" + (engine.Live ? "Applied to the existing Live session without reconnecting the fan controller." : "Hardware was not started. Review Displays and Cooling + RGB, then choose Start live control.") + "\n\nPrevious profile backup:\n" + backup);
+                Info("Profile loaded into this window and saved. No restart is needed.\n\n" + (engine.Live ? "Applied to the existing Live session without reconnecting the fan controller." : "Hardware was not started. Review Displays and Cooling, then choose Start live control.") + "\n\nPrevious profile backup:\n" + backup);
             }
             catch (Exception e) { Error(e); }
         });
@@ -700,6 +744,7 @@ internal sealed partial class MainForm : Form
                 row.SetValues(port.Port, port.Role.ToString(), port.Mode.ToString(), port.Source.ToString(), port.MinimumDuty, port.FixedDuty, port.Rgb, port.LedCount,
                     string.Join(';', port.Curve.Select(x => $"{x.Temperature.ToString(CultureInfo.InvariantCulture)}:{x.Duty.ToString(CultureInfo.InvariantCulture)}")));
             }
+            studio.LoadResponse(next.Response); studio.ForgetHistory(); SyncStudio();
         }
         finally { loadingProfile = false; settingsDelay.Stop(); }
         startupWarning = "";
@@ -965,7 +1010,7 @@ internal sealed partial class MainForm : Form
             Verify(done(), "automatic change timed out");
         }
         IEnumerable<Control> Descendants(Control parent) { foreach (Control child in parent.Controls) { yield return child; foreach (var nested in Descendants(child)) yield return nested; } }
-        ShowOffscreenForTest(); Descendants(this).OfType<TabControl>().Single().SelectedIndex = 1;
+        ShowOffscreenForTest(); Descendants(this).OfType<TabControl>().Single().SelectedIndex = 1; advancedPorts.Checked = true;
         smokeMode = false;
         try
         {

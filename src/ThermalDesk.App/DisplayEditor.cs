@@ -3,23 +3,23 @@ using ThermalDesk.Core;
 
 namespace ThermalDesk.App;
 
-internal sealed class DisplayEditor : GroupBox
+internal sealed class DisplayEditor : CardBox
 {
     private readonly ToolTip hints = new() { AutoPopDelay = 20000, InitialDelay = 450, ShowAlways = true };
     public event Action? SettingsChanged;
-    private readonly CheckBox enabled = new() { Text = "Enable this LCD", AutoSize = true }, overlay = new() { Text = "Metrics overlay", AutoSize = true };
-    private readonly CheckBox custom = new() { Text = "Use custom widget layout", AutoSize = true };
+    private readonly CheckBox enabled = new ToggleSwitch { Text = "Enable this LCD", AutoSize = true }, overlay = new ToggleSwitch { Text = "Metrics overlay", AutoSize = true };
+    private readonly CheckBox custom = new ToggleSwitch { Text = "Use custom widget layout", AutoSize = true };
     private readonly ComboBox content = new() { DropDownStyle = ComboBoxStyle.DropDownList }, rotation = new() { DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly TextBox path = new();
     private readonly NumericUpDown brightness = new() { Minimum = 0, Maximum = 100 };
     private readonly NumericUpDown frames = new() { Minimum = 1, Maximum = 10 };
-    private readonly CheckBox cycle = new() { Text = "Rotate widget pages", AutoSize = true };
+    private readonly CheckBox cycle = new ToggleSwitch { Text = "Rotate widget pages", AutoSize = true };
     private readonly NumericUpDown cycleSeconds = new() { Minimum = 1, Maximum = 3600 };
     private readonly Label connection = new() { Dock = DockStyle.Fill, AutoEllipsis = true, ForeColor = Color.Silver, Text = "Offline editor · hardware is opened only in a live session" };
     private readonly Panel scroll = new() { Dock = DockStyle.Fill, AutoScroll = true };
-    private readonly Button editWidgets = new() { Text = "Edit widgets…", AutoSize = true, FlatStyle = FlatStyle.Flat };
+    private readonly Button editWidgets = new ThemedButton("Edit widgets…");
     private readonly ComboBox layoutPreset = new() { DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 360 };
-    private readonly Button previewPreset = new() { Text = "Preview preset…", AutoSize = true, FlatStyle = FlatStyle.Flat };
+    private readonly Button previewPreset = new ThemedButton("Preview preset…");
     private bool acceptingLayout;
     private DisplaySettings design;
     public DisplayEditor(string title, DisplaySettings s, int width, int height, Func<Telemetry> telemetry)
@@ -43,7 +43,7 @@ internal sealed class DisplayEditor : GroupBox
         var fields = new (string, Control)[] { ("Content", content), ("Media file", path), ("Brightness %", brightness), ("Rotation °", rotation), ("Frames / sec", frames), ("", overlay) };
         for (int i = 0; i < fields.Length; i++) { grid.Controls.Add(new Label { Text = fields[i].Item1, AutoSize = true, Margin = new Padding(0, 8, 0, 0) }, 0, i + 3); fields[i].Item2.Dock = DockStyle.Fill; grid.Controls.Add(fields[i].Item2, 1, i + 3); }
         rotation.AccessibleDescription = width == height ? "Clockwise rotation in degrees." : "0 or 180: landscape. 90 or 270: portrait. The preset supplies a layout designed for that orientation.";
-        var browse = new Button { Text = "Choose image / GIF", AutoSize = true, FlatStyle = FlatStyle.Flat };
+        var browse = new ThemedButton("Choose image / GIF");
         browse.Click += (_, _) => { using var d = new OpenFileDialog { Filter = "Images|*.jpg;*.jpeg;*.png;*.gif;*.bmp" }; if (d.ShowDialog() == DialogResult.OK) { path.Text = d.FileName; content.SelectedItem = "Image"; } };
         grid.Controls.Add(browse, 1, 9);
         grid.Controls.Add(custom, 1, 10);

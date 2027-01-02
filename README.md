@@ -8,7 +8,7 @@ Native UI. No browser, cloud account or LibHWInfo process.
 1. Run a published **ThermalDesk Setup-x64.exe**, or extract the portable ZIP.
 2. Approve the administrator prompt; some CPU sensors need it.
 3. Open **Sensors** and check that the correct CPU/GPU and readings appear.
-4. Configure outputs in **Displays** and **Cooling + RGB**.
+4. Configure outputs in **Cooling**, **Lighting** and **Displays**.
 5. Choose **Start live control**. Preview uses sample data, not hardware control.
 
 The .NET runtime is included. The installer is not digitally signed; use a trusted
@@ -50,10 +50,9 @@ Identify each port before enabling control. Choose **Silent**, **Custom** or **F
 for fan curves. The BIOS-controlled pump is not changed by a USB fan profile.
 Duty percentage is a request, not measured RPM or power.
 
-The **Cooling + RGB** table opens as a summary of each port's mode, lighting,
-RPM, current request/curve target and controller-reported duty. Choose **Edit…**
-for the port's **Fan control** and **RGB lighting** tabs. **Advanced port columns**
-also exposes wiring, source, minimum/fixed duty, LED count and the raw curve.
+The **Cooling** page shows each port's RPM, current request and curve target.
+Choose **Name, wiring, RGB…** for the port's **Fan control** and **RGB lighting**
+tabs. **Table view** also exposes controller-reported duty, wiring, source, minimum/fixed duty, LED count and the raw curve.
 The curve editor shows the configured curve, effective minimum and current
 temperature/target; that preview is not a new command or measured fan speed.
 
@@ -69,7 +68,7 @@ keeps a selected port dark; disabling the global master releases lighting contro
 LED count must match connected lighting; it is not a fan-speed setting.
 Hover over controls for explanations.
 
-**Cooling + RGB → RGB schedule…** adds timed lighting. Try **Night preset**:
+**Lighting → RGB schedule…** adds timed lighting. Try **Night preset**:
 08:00 restores port brightness, 22:00 makes the managed ports dark. Times use the
 PC's local clock. Choose every day, weekdays or weekend. Each entry stays active
 until the next one, even across midnight or a restart. Brightness is a percentage
@@ -97,12 +96,28 @@ add an extra polling interval. An in-progress USB transaction is not preempted.
 Before the first speed write, current temperatures and cancellation are checked
 again after opening the controller and capturing the port's baseline.
 
-Automatic fan curves ignore brief rises for 4 seconds, then increase the requested
-duty by at most 3 percentage points/second. A peak that ends during the hold does
-not accelerate the fans. This applies to CPU, GPU and Maximum sources. Startup
-uses the current curve directly. Fixed / Full commands and pump increases remain
-immediate; valid critical CPU/core/GPU heat at 85 °C bypasses the filter. Existing
-minimum duties, stale-sensor checks and gradual reductions remain active.
+Open **Cooling**, pick a fan and shape its curve: drag a point, double-click to add
+one, right-click (or Delete) to remove it, arrow keys for single steps. **Undo**
+takes back the last change and **Use for all fans** copies the curve to every other
+controlled fan. Edits reach a running session about half a second later.
+**Table view** keeps the complete port table.
+
+**How all fans react** sets the response shared by every port:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Ignore peaks shorter than | 4 s | A shorter temperature rise does not speed up fans |
+| Speed up by / Slow down by | 3 % per s | Fastest change of the requested duty |
+| CPU / GPU heat limit | 88 / 87 °C | Heat that counts towards emergency cooling |
+| Full speed after | 10 s | How long heat must stay over the limit |
+
+Modern CPUs touch their boost limit for moments in normal use, so a short time over
+the limit is ignored. Heat that stays over it takes all controlled fans to 100 % as
+a ramp and is written to Diagnostics. From 95 °C fans go to 100 % at once; that
+cannot be turned off. Pumps, and a hot component while another required sensor is
+missing, also respond immediately. Startup uses the current curve directly, and
+Fixed / Full commands stay immediate. Before 0.4.0 a single 85 °C sample forced
+100 % on every port.
 
 ## LCD widgets
 

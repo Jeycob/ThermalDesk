@@ -49,17 +49,32 @@ internal static class WidgetChecks
         void Check(bool value, string message) { count++; if (!value) throw new InvalidOperationException(message); }
         try
         {
-            count += RgbControlChecks.Run();
-            count += NewWidgetChecks.Run(directory);
-            count += LogAndPerformanceChecks.Run(directory);
-            count += PowerGraphChecks.Run(directory);
-            count += PresentationChecks.Run(directory);
-            count += ControllerReliabilityChecks.Run();
-            count += PowerLifecycleChecks.Run();
-            count += PowerUiChecks.Run(directory);
-            count += EditorRegressionChecks.Run(directory);
-            count += ReliabilityChecks.Run();
-            count += TelemetryPresentationChecks.Run(directory);
+            // Parts share nothing and may run as separate processes. Without a
+            // selection (CI, build.ps1) every check runs.
+            string part = Environment.GetEnvironmentVariable("THERMALDESK_CHECK_PART") ?? "";
+            if (part is not ("" or "controller" or "pages" or "designer")) throw new ArgumentException("Unknown check part: " + part);
+            if (part is "" or "controller")
+            {
+                count += RgbControlChecks.Run();
+                count += ControllerReliabilityChecks.Run();
+                count += PowerLifecycleChecks.Run();
+                count += ReliabilityChecks.Run();
+            }
+            if (part is "" or "pages")
+            {
+                count += NewWidgetChecks.Run(directory);
+                count += LogAndPerformanceChecks.Run(directory);
+                count += PowerGraphChecks.Run(directory);
+                count += PresentationChecks.Run(directory);
+                count += PowerUiChecks.Run(directory);
+                count += EditorRegressionChecks.Run(directory);
+                count += TelemetryPresentationChecks.Run(directory);
+            }
+            if (part is "controller" or "pages")
+            {
+                File.WriteAllText(Path.Combine(directory, "widget-checks.json"), JsonSerializer.Serialize(new { passed = true, part, checks = count, hardwareAccess = false }, Settings.JsonOptions));
+                return 0;
+            }
             foreach (var shape in new[] { (Width: 480, Height: 128), (Width: 480, Height: 480) })
             {
                 using var editor = new DisplayEditor("Offline preset checks", new DisplaySettings { Brightness = 43, FramesPerSecond = 3 }, shape.Width, shape.Height, () => t);
